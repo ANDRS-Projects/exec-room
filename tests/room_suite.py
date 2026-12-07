@@ -2644,6 +2644,11 @@ try:
             "denied": {"url": f"{base}/deny", "tokenEnv": "SUITE_MCP_TOKEN", "readOnlyTools": ["read_a"]},
             "Bad_Name": {"catalog": "fakebooks", "tokenEnv": "SUITE_MCP_TOKEN", "tools": ["read_a"]},
             "hub": {"catalog": "github", "tokenEnv": "SUITE_MCP_TOKEN", "tools": ["read_a"]},
+            # 1Password's reasons reach the server's line: a name several items share, a field the item lacks, an
+            # empty field (no error to 1Password itself).
+            "twins": {"catalog": "fakebooks", "tokenRef": "op://Test/twins/credential", "tools": ["read_a"]},
+            "nofield": {"catalog": "fakebooks", "tokenRef": "op://Test/fakebooks/nofield", "tools": ["read_a"]},
+            "emptyfield": {"catalog": "fakebooks", "tokenRef": "op://Test/emptyfield/credential", "tools": ["read_a"]},
         }}, f)
     mcp_env = {"ROOM_MCP_CATALOG": catalog, "SUITE_MCP_TOKEN": "good-token", "SUITE_MCP_WRONG": "wrong"}
     mcp_calls_file = os.path.join(TMP, "mcp-calls.ndjson")
@@ -2926,19 +2931,32 @@ try:
             {"name": "Mine", "url": f"{ob}/mcp?key=1", "via": "connect"},
             {"catalog": "nope", "via": "connect"},
             {"catalog": "fakebooks", "via": "connect"},
-            {"catalog": "fakeconnect", "via": "token", "tokenRef": "op://Test/fakebooks/credential"},
-            {"catalog": "fakebooks", "via": "token", "tokenRef": "good-token"},
-            {"catalog": "fakebooks", "via": "token", "tokenRef": "op://Test/other/credential"},
+            {"catalog": "fakeconnect", "via": "token", "tokenItem": "fakebooksonefield000000001"},
+            # Only an item's id is taken: not a token, 1Password's JSON, a name or a reference.
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "good-token"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "github_pat_11AAAAAAA0abcdefghij"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": '{"id": "x", "fields": [{"value": "good-token"}]}'},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "Fakebooks token"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "op://Test/fakebooks/credential"},
+            {"catalog": "fakebooks", "via": "token", "tokenRef": "op://Test/fakebooks/credential"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "nosuchitem0000000000000000"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "fakebooksemptyfields000003"},
+            {"catalog": "fakebooks", "via": "token", "tokenItem": "fakebookstwofields00000002", "tokenField": "credential"},
             {"name": "Open", "url": f"{ob}/open", "via": "connect"},
             {"name": "Elsewhere", "url": f"{ob}/elsewhere", "via": "connect"},
             {"name": "Lure", "url": f"{ob}/lure", "via": "connect"},
             {"name": "Sideways", "url": f"{ob}/sideways", "via": "connect"},
         )])
         out("M4 no sign-in was started for another service's address", [q.get("resource") for q in vendor["authorize"]])
-        code, r = add({"catalog": "fakebooks", "via": "token", "tokenRef": "op://Test/fakebooks/credential"})
-        out("M4 a catalog service with a 1Password reference: checked, all its read tools ticked", (code, {k: r["server"][k] for k in ("id", "source", "via", "statusText", "tools", "tokenFrom", "choices")}))
+        out("M4 an item with several filled-in secret fields: the page is asked which one", add({"catalog": "fakebooks", "via": "token", "tokenItem": "fakebookstwofields00000002"}))
+        code, r = add({"catalog": "fakebooks", "via": "token", "tokenItem": "fakebookstwofields00000002", "tokenField": "tokenfield0000000000000000"})
+        out("M4 a catalog service with a 1Password item: checked, all its read tools ticked, the reference built from ids", (code, {k: r["server"][k] for k in ("id", "source", "via", "statusText", "tools", "tokenFrom", "choices")}))
         out("M4 saved in the state file", page_state())
-        out("M4 the same service twice", add({"catalog": "fakebooks", "via": "token", "tokenRef": "op://Test/fakebooks/credential"}))
+        out("M4 the same service twice", add({"catalog": "fakebooks", "via": "token", "tokenItem": "fakebooksonefield000000001"}))
+        # An item with one filled-in secret field: used without asking. Removed again, so the rest of M4 is as before.
+        code, r = add({"name": "One field", "url": f"{base}/good", "via": "token", "tokenItem": "fakebooksonefield000000001"})
+        out("M4 an item with one filled-in secret field: used without asking", (code, {k: r["server"][k] for k in ("id", "statusText", "tokenFrom")}))
+        out("M4 removed again", call("/api/mcp/one-field/remove", {})[0])
         # Connect for a custom server: the answer is a link to the vendor's sign-in page.
         code, r = add({"name": "Signed In", "url": f"{ob}/mcp", "via": "connect"})
         link = urllib.parse.urlparse(r["signInUrl"])
@@ -2983,6 +3001,8 @@ try:
     # says "Sign in again", and no run gets it.
     st = page_state()
     st["servers"]["cfg"] = {"catalog": "fakebooks", "tokenRef": "op://Test/fakebooks/credential"}
+    # Saved before the card named the 1Password item: no "tokenSource", so its card shows the reference.
+    st["servers"]["older"] = {"name": "Older", "url": f"{base}/good", "tokenRef": "op://Test/fakebooks/credential"}
     with open(os.path.join(pdata, "mcp-servers.json"), "w") as f:
         json.dump(st, f)
     si = signins()
@@ -3019,6 +3039,7 @@ try:
     s = Server("mcp", page_env, data_name="data-mcp-page", config=page_config)
     try:
         out("M4 after a restart", [(x["id"], x["source"], x["statusText"], x["usable"]) for x in overview()["servers"]])
+        out("M4 where each token comes from, for the card", [(x["id"], x["tokenFrom"], x["tokenSource"]) for x in overview()["servers"]])
         # Every renewal is in the job log with its time; a refused one with the service's reason, and the card says since when.
         renewals = [l for l in map(json.loads, open(os.path.join(pdata, "jobs.ndjson"))) if l.get("kind") == "mcp" and l.get("change", "").startswith("renew")]
         out("M4 renewals in the job log", ([(l["change"], sorted(k for k in l if k not in ("kind", "change", "server"))) for l in renewals], renewals[-1].get("reason"),

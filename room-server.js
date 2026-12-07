@@ -205,20 +205,68 @@ const CLAUDE_BIN = PROGRAMS.claude || 'claude';
 const GH_BIN = PROGRAMS.gh || 'gh';
 const OP_BIN = PROGRAMS.op || 'op';
 
+// Asking 1Password (`op`) for one secret. The answer is { value } or { value: '', reason }: why there is none, in plain
+// words for the cases we know and in 1Password's own first line otherwise. A reason comes only from op's error output,
+// never from its normal output (the secret), and anything that looks like a token is taken out of it all the same.
+// An empty field is no error to op: it answers with nothing, so that is a reason of its own.
+const OP_ITEM_ID = /^[a-z0-9]{26}$/;
+const OP_COPY_ID = "in 1Password: the item's ⋯ menu, Copy item UUID";
+function opReason(err) {
+  if (err && err.code === 'ENOENT') return "the 1Password command-line tool (op) isn't installed";
+  if (err && (err.killed || err.signal || err.code === 'ETIMEDOUT')) return "1Password didn't answer in time (was its approval left waiting, or declined?)";
+  const text = String(err && err.stderr || '');
+  const line = (text.split('\n').find((l) => /\S/.test(l)) || '').replace(/^\[ERROR\]\s+(\d{4}\/\d\d\/\d\d\s+\d\d:\d\d:\d\d\s+)?/, '').trim();
+  if (/More than one item matches/i.test(line)) return `several 1Password items have that name; use the item's id instead (${OP_COPY_ID})`;
+  const field = line.match(/does not have a field '([^']{1,60})'/);
+  if (field) return `that 1Password item has no field "${field[1]}"`;
+  if (/isn't an item\b/i.test(line)) return '1Password has no item with that name or id';
+  if (/isn't a vault in this account/i.test(line)) return '1Password has no vault by that name';
+  if (!line) return '1Password gave no answer (it was locked, or the approval was declined)';
+  const said = line.replace(/could not read secret '[^']*':\s*/, '')
+    .replace(/\b(github_pat_|ghp_|gho_|sk-|ntn_|secret_|xox[abpe]-|lin_api_)\S*/gi, '[removed]').replace(/[A-Za-z0-9_\-+/=]{40,}/g, '[removed]');
+  return `1Password said: ${said.slice(0, 200).replace(/[.\s]+$/, '')}`;
+}
+const OP_EMPTY = 'that field in 1Password is empty; the token is probably in another field of the same item';
+function opReadSync(ref) {
+  try {
+    const value = execFileSync(OP_BIN, ['read', ref], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    return value ? { value } : { value: '', reason: OP_EMPTY };
+  } catch (err) {
+    return { value: '', reason: opReason(err) };
+  }
+}
+// The same while the Exec Room runs: 1Password may wait for the owner's approval, and the room keeps answering meanwhile.
+function opRun(args) {
+  return new Promise((resolve) => {
+    execFile(OP_BIN, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024 }, (err, out, stderr) => resolve(err ? { err: Object.assign(err, { stderr }) } : { out: String(out) }));
+  });
+}
+// One item by its id: its vault, title and the secret fields that hold something (ids and labels; the value stays
+// here, for the one field that is used). Asked once, so 1Password asks for one approval.
+async function opItem(id) {
+  const r = await opRun(['item', 'get', id, '--format', 'json']);
+  if (r.err) return { reason: opReason(r.err) };
+  let item;
+  try { item = JSON.parse(r.out); } catch { return { reason: "1Password's answer couldn't be read" }; }
+  const fields = (Array.isArray(item.fields) ? item.fields : [])
+    .filter((f) => f && f.type === 'CONCEALED' && typeof f.value === 'string' && f.value.trim() && typeof f.id === 'string')
+    .map((f) => ({ id: f.id, label: String(f.label || f.id).slice(0, 60), value: f.value.trim() }));
+  return { vault: item.vault && item.vault.id, id: item.id, title: String(item.title || '').slice(0, 80), fields };
+}
+
 // The key is read once at start-up, from ROOM_ANTHROPIC_API_KEY or from 1Password (ROOM_ANTHROPIC_API_KEY_REF, an
 // op:// reference), and kept in memory only: it goes to the `claude` runs and nowhere else (not to data/, the job
 // log, the page or an error text).
 function readApiKey() {
   if (process.env.ROOM_ANTHROPIC_API_KEY) return process.env.ROOM_ANTHROPIC_API_KEY.trim();
   if (!process.env.ROOM_ANTHROPIC_API_KEY_REF) return '';
-  try {
-    return execFileSync(OP_BIN, ['read', process.env.ROOM_ANTHROPIC_API_KEY_REF], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return '';
-  }
+  const got = opReadSync(process.env.ROOM_ANTHROPIC_API_KEY_REF);
+  apiKeyReason = got.reason || '';
+  return got.value;
 }
+let apiKeyReason = '';
 const API_KEY = KEY_MODE ? readApiKey() : '';
-if (KEY_MODE && !API_KEY) stopStart('ROOM_AUTH is "api-key" but no key was found. Set ROOM_ANTHROPIC_API_KEY, or ROOM_ANTHROPIC_API_KEY_REF to its 1Password reference (op://…), or start the Exec Room without ROOM_AUTH, on the Claude plan (`npm run room` in a terminal).');
+if (KEY_MODE && !API_KEY) stopStart('ROOM_AUTH is "api-key" but no key was found' + (apiKeyReason ? ` (${apiKeyReason})` : '') + '. Set ROOM_ANTHROPIC_API_KEY, or ROOM_ANTHROPIC_API_KEY_REF to its 1Password reference (op://…), or start the Exec Room without ROOM_AUTH, on the Claude plan (`npm run room` in a terminal).');
 // From here on the key, and everything else that decides how a run is paid, is out of the server's own environment:
 // what the server starts besides `claude` (gh, and op for the Notion token) inherits that environment and has no
 // use for any of it. runEnv() puts the key into the environment of a `claude` run and nowhere else.
@@ -427,7 +475,7 @@ function mcpAddress(value) {
 // yet: it then works but gives agents nothing until the owner ticks some.
 function mcpServerFromEntry(id, e, source = 'config') {
   const s = { id, name: String(id).slice(0, 40), by: '', description: '', origin: 'hand', source, via: 'token', url: null, tokenFrom: '', tools: [],
-    catalogId: null, catalogTools: null, claudeAi: null, check: null, note: '', explain: null, status: 'checking', problem: '', offered: null, readHint: [], token: null };
+    catalogId: null, catalogTools: null, claudeAi: null, check: null, note: '', explain: null, status: 'checking', problem: '', offered: null, readHint: [], token: null, tokenSource: null };
   const refuse = (why) => { s.status = 'refused'; s.problem = why; return s; };
   if (!MCP_ID.test(id)) return refuse('its name must start with a letter and hold only lowercase letters, digits and -');
   if (!e || typeof e !== 'object' || Array.isArray(e)) return refuse('its entry must be an object');
@@ -465,7 +513,14 @@ function mcpServerFromEntry(id, e, source = 'config') {
     if (writes) return refuse(`"${writes}" writes, and agents can't write themselves (writing goes through your approval): take it off the list`);
   }
   if (s.via === 'connect') s.tokenFrom = 'Connect';
-  else if (typeof e.tokenRef === 'string' && MCP_OP_REF.test(e.tokenRef)) s.tokenFrom = e.tokenRef;
+  else if (typeof e.tokenRef === 'string' && MCP_OP_REF.test(e.tokenRef)) {
+    s.tokenFrom = e.tokenRef;
+    // Set up on the page by its item id: the item's name and the field's label, for the card. Entries saved before
+    // (and config entries) have none, and the card shows the reference.
+    const t = e.tokenSource;
+    const one = (v, n) => (typeof v === 'string' && v.trim() && !/[\u0000-\u001f\u007f]/.test(v) ? v.trim().slice(0, n) : null);
+    if (source === 'page' && t && typeof t === 'object' && one(t.item, 80) && one(t.field, 60)) s.tokenSource = { item: one(t.item, 80), field: one(t.field, 60) };
+  }
   else if (source === 'config' && typeof e.tokenEnv === 'string' && MCP_ENV_NAME.test(e.tokenEnv) && !AUTH_ENV.includes(e.tokenEnv)) s.tokenFrom = `$${e.tokenEnv}`;
   else return refuse('it needs where its token lives: "tokenRef" (a 1Password op:// reference) or "tokenEnv" (the name of a variable that holds it)');
   return s;
@@ -502,20 +557,9 @@ function readMcpToken(s) {
     const name = s.tokenFrom.slice(1);
     const value = (process.env[name] || '').trim();
     delete process.env[name];
-    return value;
+    return value ? { value } : { value: '', reason: `the variable ${name} is empty` };
   }
-  try {
-    return execFileSync(OP_BIN, ['read', s.tokenFrom], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return '';
-  }
-}
-// The same, while the Exec Room runs (a server set up on the page): 1Password may wait for the owner's approval, and
-// the room keeps answering meanwhile.
-function readMcpTokenLater(ref) {
-  return new Promise((resolve) => {
-    execFile(OP_BIN, ['read', ref], { encoding: 'utf8', timeout: 120000 }, (err, out) => resolve(err ? '' : String(out).trim()));
-  });
+  return opReadSync(s.tokenFrom);
 }
 
 const MCP_SERVERS = mcpServersFromConfig();
@@ -563,8 +607,9 @@ for (const s of Object.values(MCP_SERVERS)) {
     continue;
   }
   if (!mcpTokens.has(s.tokenFrom)) mcpTokens.set(s.tokenFrom, readMcpToken(s));
-  s.token = mcpTokens.get(s.tokenFrom);
-  if (!s.token) { s.status = 'no-token'; s.problem = `no token found at ${s.tokenFrom}`; }
+  const got = mcpTokens.get(s.tokenFrom);
+  s.token = got.value;
+  if (!s.token) { s.status = 'no-token'; s.problem = `no token from ${s.tokenFrom}: ${got.reason}`; }
 }
 // A server agents can use now: checked and found working, with tools ticked, and not paused.
 const mcpUsable = (s) => s.status === 'ready' && s.tools.length > 0 && !mcpPaused.has(s.id) && mcpTokenFresh(s);
@@ -1146,12 +1191,10 @@ const EMAIL_ADDRESS = new RegExp(`^(?=[^@]{1,64}@)[a-z0-9_+-]+(?:\\.[a-z0-9_+-]+
 function readNotionToken() {
   if (process.env.ROOM_NOTION_TOKEN) return process.env.ROOM_NOTION_TOKEN;
   if (!NOTION_TOKEN_REF) return null;
-  try {
-    return execFileSync(OP_BIN, ['read', NOTION_TOKEN_REF], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    console.warn('Notion token not available from 1Password: the Notion draft action is disabled.');
-    return null;
-  }
+  const got = opReadSync(NOTION_TOKEN_REF);
+  if (got.value) return got.value;
+  console.warn(`Notion token not available from 1Password (${got.reason}): the Notion draft action is disabled.`);
+  return null;
 }
 
 const NOTION_TOKEN = readNotionToken();
@@ -5084,7 +5127,7 @@ function publicMcp(s) {
     choices: s.source !== 'page' ? null : s.catalogTools ? Object.keys(s.catalogTools).filter((t) => s.catalogTools[t] === 'reads') : s.offered || [],
     readHint: s.readHint,
     // Where the token lives (a reference, a variable's name or "Connect"), never the token.
-    tokenFrom: s.tokenFrom, kind: 'web', address: s.url ? new URL(s.url).host : null,
+    tokenFrom: s.tokenFrom, tokenSource: s.tokenSource, kind: 'web', address: s.url ? new URL(s.url).host : null,
     // Notion's connection follows each room's Notion switch, so its rooms are the ones with Notion on.
     rooms: Object.values(spaces.workspaces).filter((w) => (s.catalogId === NOTION_CATALOG ? accessOf(w).notion === true : accessOf(w).mcp && accessOf(w).mcp[s.id] === true)).map((w) => ({ id: w.id, name: w.name })),
     // For Notion: whether agents read through it now, and whether saving goes through it now.
@@ -5111,8 +5154,9 @@ function mcpNewId(name) {
 }
 
 // Set up a server from the page: a catalog service ({ catalog }) or a custom one ({ name, url }), with Connect
-// ({ via: "connect" }: the answer is a sign-in link for a new tab) or a 1Password reference ({ tokenRef }: read now,
-// which may wait for the owner's approval, then checked; saved only when the check passes).
+// ({ via: "connect" }: the answer is a sign-in link for a new tab) or a 1Password item ({ tokenItem }, its id, and
+// { tokenField } once the answer asked which field: read now, which may wait for the owner's approval, then checked;
+// saved only when the check passes).
 app.post('/api/mcp/add', async (req, res) => {
   const b = req.body || {};
   if (Object.values(MCP_SERVERS).length >= MCP_MAX) return res.status(400).json({ error: `The Exec Room takes at most ${MCP_MAX} MCP servers.` });
@@ -5143,12 +5187,31 @@ app.post('/api/mcp/add', async (req, res) => {
       return res.status(400).json({ error: `Connect doesn't work for this server: ${err.message}.` });
     }
   }
-  if (typeof b.tokenRef !== 'string' || !MCP_OP_REF.test(b.tokenRef)) return res.status(400).json({ error: 'Give the 1Password reference of the token (op://vault/item/field), not the token itself.' });
-  entry.tokenRef = b.tokenRef;
+  // The 1Password item, by its id only (a name can match several items): the Exec Room finds the field that holds
+  // the token, asks which one when several do, and saves the full reference, built from ids.
+  const itemId = typeof b.tokenItem === 'string' ? b.tokenItem.trim() : '';
+  if (!OP_ITEM_ID.test(itemId)) {
+    const looksSecret = /^[{[]/.test(itemId) || /\b(github_pat_|ghp_|sk-|ntn_|secret_|xox[abpe]-)/i.test(itemId) || itemId.length > 60;
+    return res.status(400).json({ error: looksSecret
+      ? "That looks like the token itself or 1Password's JSON. Paste only the item's id (in 1Password: the item's ⋯ menu, Copy item UUID). Nothing was set up."
+      : "Paste the 1Password item's id: 26 letters and digits (in 1Password: the item's ⋯ menu, Copy item UUID), not its name or a reference." });
+  }
+  const item = await opItem(itemId);
+  if (item.reason) return res.status(400).json({ error: `1Password gave no token: ${item.reason}. Nothing was set up.` });
+  if (!item.fields.length) return res.status(400).json({ error: `The 1Password item "${item.title}" has no filled-in secret field (a password, credential or token). Nothing was set up.` });
+  let use = item.fields.length === 1 ? item.fields[0] : null;
+  if (b.tokenField != null) {
+    use = item.fields.find((f) => f.id === b.tokenField) || null;
+    if (!use) return res.status(400).json({ error: `That field isn't a filled-in secret field of "${item.title}". Nothing was set up.` });
+  }
+  if (!use) return res.json({ chooseField: { item: item.title, fields: item.fields.map((f) => ({ id: f.id, label: f.label })) } });
+  const ref = `op://${item.vault}/${item.id}/${use.id}`;
+  if (!MCP_OP_REF.test(ref)) return res.status(400).json({ error: "1Password's ids for that item can't be used in a reference. Nothing was set up." });
+  entry.tokenRef = ref;
+  entry.tokenSource = { item: item.title || item.id, field: use.label };
   const s = mcpServerFromEntry(id, entry, 'page');
   if (s.status === 'refused') return res.status(400).json({ error: `It can't be set up: ${s.problem}.` });
-  s.token = await readMcpTokenLater(b.tokenRef);
-  if (!s.token) return res.status(400).json({ error: '1Password gave no token for that reference (or the approval was declined). Nothing was set up.' });
+  s.token = use.value;
   if (Object.hasOwn(MCP_SERVERS, id)) return res.status(409).json({ error: `${s.name} was set up meanwhile.` });
   await checkMcpServer(s);
   if (s.status !== 'ready') return res.status(400).json({ error: `It wasn't set up: ${mcpStatusText(s)}${s.problem ? ` (${s.problem})` : ''}.` });
@@ -5818,13 +5881,12 @@ const slack = { state: 'off', reason: '', bot: null, app: null, approver: null, 
   if (!SLACK_MEMBER.test(approver)) return fail('"approver" in room.config.json must be your Slack member ID (U…, in your Slack profile under "Copy member ID")');
   // Taps come in over Node's own WebSocket, which Node 20 doesn't have. Said before any token is read.
   if (typeof WebSocket !== 'function') return fail("Slack needs Node 22 or newer: this Node has no built-in WebSocket");
+  const slackReasons = [];
   const read = (env, key) => {
     if (process.env[env]) return process.env[env];
-    try {
-      return execFileSync(OP_BIN, ['read', SLACK_CONFIG[key]], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
-    } catch {
-      return null;
-    }
+    const got = opReadSync(SLACK_CONFIG[key]);
+    if (!got.value) slackReasons.push(got.reason);
+    return got.value || null;
   };
   for (const [env, key] of [['ROOM_SLACK_BOT_TOKEN', 'botTokenRef'], ['ROOM_SLACK_APP_TOKEN', 'appTokenRef']]) {
     if (!process.env[env] && (typeof SLACK_CONFIG[key] !== 'string' || !MCP_OP_REF.test(SLACK_CONFIG[key]))) return fail(`"${key}" in room.config.json must be a 1Password reference (op://vault/item/field)`);
@@ -5834,7 +5896,7 @@ const slack = { state: 'off', reason: '', bot: null, app: null, approver: null, 
   if (!slack.bot || !slack.app) {
     const which = !slack.bot && !slack.app ? 'tokens' : !slack.bot ? 'bot token' : 'app-level token';
     slack.bot = slack.app = null;
-    return fail(`1Password didn't hand over the Slack ${which} (it was locked, or the prompt wasn't approved in time)`);
+    return fail(`1Password didn't hand over the Slack ${which} (${[...new Set(slackReasons)].join('; ')})`);
   }
   slack.approver = approver;
   slack.state = 'connecting';
