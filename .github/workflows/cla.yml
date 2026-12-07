@@ -11,6 +11,12 @@ name: CLA
 # (its changed files and its commits). Keep it that way: never check out or run pull-request
 # code here, never put pull-request text into a workflow expression, and never give this job a
 # write permission.
+#
+# SETUP: since 2026-12-02 GitHub blocks pull_request_target in public repositories unless an
+# Actions event policy allows it; a blocked run ends in "startup_failure" without running a job.
+# This repository has one, limited to this file: Settings > Actions > Policies, enforcement
+# Active, workflow path .github/workflows/cla.yml, events: pull_request_target. A public copy
+# of this repository needs the same policy, or this check never starts.
 
 on:
   pull_request_target:
