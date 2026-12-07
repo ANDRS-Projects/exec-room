@@ -2959,7 +2959,7 @@ function mcpItem(m) {
   }
   if (m.description) details.append(el('p', 'sec-note', m.description));
   details.append(
-    row('Token', m.via === 'connect' ? 'from signing in with Connect' : m.tokenFrom ? `from ${m.tokenFrom}` : 'none'),
+    row('Token', m.via === 'connect' ? 'from signing in with Connect' : m.tokenSource ? `from 1Password, “${m.tokenSource.item}”, field “${m.tokenSource.field}”` : m.tokenFrom ? `from ${m.tokenFrom}` : 'none'),
     ...(m.address ? [row('Address', m.address)] : []),
     m.notion ? row('Rooms with Notion on', m.rooms.length ? m.rooms.map((r) => r.name).join(', ') : "none yet: switch Notion on in a room's settings, under Can use")
       : row('Rooms with it on', m.rooms.length ? m.rooms.map((r) => r.name).join(', ') : "none yet: switch it on in a room's settings, under Can use"),
@@ -3049,8 +3049,8 @@ function mcpToolChoices(m, details) {
 }
 
 // ---- Setting up a server from the page: a catalog service from the Popular grid, or a custom one by its address,
-// with Connect (signing in with the service in a new tab) or an API token from 1Password (its op:// reference: the
-// page never takes a token itself).
+// with Connect (signing in with the service in a new tab) or an API token from 1Password (the item's id: the
+// page never takes a token itself, and the server finds the field).
 let mcpLastSeen = '';
 let mcpWaitTimer = null;
 
@@ -3097,7 +3097,7 @@ function mcpSetupForm(c) {
   }
   const ways = [];
   if (!c || c.connect) ways.push(['connect', 'Connect', `Sign in with ${c ? c.name : 'the service'} in a new tab. The Exec Room keeps the sign-in and renews it.`]);
-  if (!c || c.tokenWhere !== null) ways.push(['token', 'API token from 1Password', `Make a token${c && c.tokenWhere ? ` (${c.tokenWhere})` : ''}, keep it in 1Password and give its reference here. 1Password asks you to approve each time the Exec Room starts.`]);
+  if (!c || c.tokenWhere !== null) ways.push(['token', 'API token from 1Password', `Make a token${c && c.tokenWhere ? ` (${c.tokenWhere})` : ''}, keep it in 1Password and give the item's id here. 1Password asks you to approve each time the Exec Room starts.`]);
   const group = el('fieldset', 'mcp-ways');
   group.append(el('legend', null, 'How the Exec Room gets in'));
   for (const [value, label, note] of ways) {
@@ -3110,9 +3110,14 @@ function mcpSetupForm(c) {
     l.append(r, el('b', null, ` ${label}`), el('span', 'field-note', note));
     group.append(l);
   }
-  const refIn = input('tokenRef', 'op://vault/item/credential');
-  const refField = field('1Password reference', refIn, 'In 1Password: the field\'s menu, Copy Secret Reference. Never the token itself.');
-  form.append(group, refField);
+  const refIn = input('tokenItem', '26 letters and digits');
+  const refField = field('1Password item id', refIn, 'In 1Password: the item\'s ⋯ menu, Copy item UUID. The Exec Room finds the field that holds the token. Never paste the token itself.');
+  // When the item has more than one filled-in secret field, the server asks which one holds the token.
+  const pick = el('fieldset', 'mcp-ways');
+  pick.hidden = true;
+  let pickFor = '';
+  refIn.addEventListener('input', () => { pick.hidden = true; pick.replaceChildren(); pickFor = ''; });
+  form.append(group, refField, pick);
   const error = el('p', 'form-error');
   error.setAttribute('role', 'alert');
   const go = el('button', 'approve', 'Set up');
@@ -3124,17 +3129,47 @@ function mcpSetupForm(c) {
   buttons.append(go, cancel);
   form.append(error, buttons);
   const way = () => form.querySelector('input[name="via"]:checked').value;
-  const sync = () => { refField.hidden = way() !== 'token'; };
+  const sync = () => { refField.hidden = way() !== 'token'; pick.hidden = way() !== 'token' || !pickFor; };
   group.addEventListener('change', sync);
   sync();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     error.textContent = '';
-    const body = { via: way(), ...(c ? { catalog: c.id } : { name: nameIn.value, url: urlIn.value.trim() }), ...(way() === 'token' ? { tokenRef: refIn.value.trim() } : {}) };
+    const item = refIn.value.trim();
+    if (way() === 'token' && !/^[a-z0-9]{26}$/.test(item)) {
+      // Checked here too, so a pasted token or 1Password's JSON (which can hold the token) is never sent.
+      error.textContent = /^[{[]/.test(item) || /\b(github_pat_|ghp_|sk-|ntn_|secret_|xox[abpe]-)/i.test(item) || item.length > 60
+        ? "That looks like the token itself or 1Password's JSON. Paste only the item's id (in 1Password: the item's ⋯ menu, Copy item UUID)."
+        : "Paste the 1Password item's id: 26 letters and digits (in 1Password: the item's ⋯ menu, Copy item UUID), not its name or a reference.";
+      refIn.focus();
+      return;
+    }
+    const chosen = pickFor === item ? pick.querySelector('input[name="tokenField"]:checked') : null;
+    if (pickFor === item && !chosen) { error.textContent = 'Choose the field that holds the token.'; return; }
+    const body = { via: way(), ...(c ? { catalog: c.id } : { name: nameIn.value, url: urlIn.value.trim() }),
+      ...(way() === 'token' ? { tokenItem: item, ...(chosen ? { tokenField: chosen.value } : {}) } : {}) };
     go.disabled = true;
     go.textContent = way() === 'token' ? 'Waiting for 1Password…' : 'Starting…';
     try {
       const r = await agentRequest('/api/mcp/add', body);
+      if (r.chooseField) {
+        pickFor = item;
+        pick.replaceChildren(el('legend', null, `“${r.chooseField.item}” has more than one secret field. Which one holds the token?`));
+        r.chooseField.fields.forEach((f) => {
+          const l = el('label', 'mcp-way');
+          const radio = document.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'tokenField';
+          radio.value = f.id;
+          l.append(radio, el('b', null, ` ${f.label}`));
+          pick.append(l);
+        });
+        pick.hidden = false;
+        go.disabled = false;
+        go.textContent = 'Set up';
+        pick.querySelector('input').focus();
+        return;
+      }
       box.replaceChildren();
       if (r.signInUrl) mcpSignInStarted(r.signInUrl, c ? c.name : body.name);
       else { await renderMcpServers(r.server.id); await loadSpaces(); }

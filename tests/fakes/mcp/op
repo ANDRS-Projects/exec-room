@@ -1,10 +1,49 @@
 #!/usr/bin/env python3
-# Test double for 1Password's `op read`: one reference holds the suite's test token; any other is not
-# found, the way a wrong reference or a declined approval ends.
+# Test double for 1Password's `op`: `op read` for references, and `op item get <id> --format json` for items set up
+# on the page by their id. The error texts are 1Password's own, copied from op 2.34 (2026-12-07: an unknown item id
+# from `op item get`, the rest from `op read`); an empty field is no error to op: it answers with nothing.
+import json
 import sys
 
-if sys.argv[1:] == ["read", "op://Test/fakebooks/credential"]:
-    print("good-token")
-    sys.exit(0)
-print('[ERROR] could not read secret: "item not found"', file=sys.stderr)
+VAULT = "testvault00000000000000000"
+ITEMS = {
+    "fakebooksonefield000000001": {"title": "Fakebooks token", "fields": [
+        {"id": "username", "type": "STRING", "label": "username", "value": "suite"},
+        {"id": "credential", "type": "CONCEALED", "label": "credential", "value": "good-token"}]},
+    "fakebookstwofields00000002": {"title": "Fakebooks two", "fields": [
+        {"id": "credential", "type": "CONCEALED", "label": "credential", "value": ""},
+        {"id": "tokenfield0000000000000000", "type": "CONCEALED", "label": "token", "value": "good-token"},
+        {"id": "password", "type": "CONCEALED", "label": "password", "value": "not-the-token"}]},
+    "fakebooksemptyfields000003": {"title": "Fakebooks empty", "fields": [
+        {"id": "credential", "type": "CONCEALED", "label": "credential", "value": ""}]},
+}
+READS = {"op://Test/fakebooks/credential": "good-token", "op://Test/emptyfield/credential": ""}
+for item_id, item in ITEMS.items():
+    for f in item["fields"]:
+        READS[f"op://{VAULT}/{item_id}/{f['id']}"] = f["value"]
+
+ERR = "[ERROR] 2026/12/07 20:48:36 "
+args = sys.argv[1:]
+if args[:1] == ["read"] and len(args) == 2:
+    ref = args[1]
+    if ref in READS:
+        print(READS[ref])
+        sys.exit(0)
+    if ref == "op://Test/twins/credential":
+        print(f"{ERR}could not read secret '{ref}': could not get item Test/twins: More than one item matches \"twins\". Try again and specify the item by its ID: ", file=sys.stderr)
+        print("\t* for the item \"twins\" in vault Test: aaaaaaaaaaaaaaaaaaaaaaaaaa", file=sys.stderr)
+    elif ref == "op://Test/fakebooks/nofield":
+        print(f"{ERR}could not read secret '{ref}': item 'Test/fakebooks' does not have a field 'nofield'", file=sys.stderr)
+    else:
+        print(f"{ERR}could not read secret '{ref}': could not get item: \"item\" isn't an item in the \"Test\" vault. Specify the item with its UUID, name, or domain.", file=sys.stderr)
+    sys.exit(1)
+if args[:2] == ["item", "get"] and args[3:] == ["--format", "json"]:
+    item_id = args[2]
+    if item_id in ITEMS:
+        item = ITEMS[item_id]
+        print(json.dumps({"id": item_id, "title": item["title"], "vault": {"id": VAULT, "name": "Test"}, "fields": item["fields"]}))
+        sys.exit(0)
+    print(f"{ERR}\"{item_id}\" isn't an item. Specify the item with its UUID, name, or domain.", file=sys.stderr)
+    sys.exit(1)
+print(f"{ERR}unknown command", file=sys.stderr)
 sys.exit(1)
