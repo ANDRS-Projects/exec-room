@@ -3144,8 +3144,11 @@ function mcpSetupForm(c) {
       refIn.focus();
       return;
     }
-    const chosen = pickFor === item ? pick.querySelector('input[name="tokenField"]:checked') : null;
-    if (pickFor === item && !chosen) { error.textContent = 'Choose the field that holds the token.'; return; }
+    // Only for a token, and only once the server has asked which field: with Connect the id box is empty, and so is
+    // pickFor before any question, which must not count as a question unanswered.
+    const asked = way() === 'token' && pickFor !== '' && pickFor === item;
+    const chosen = asked ? pick.querySelector('input[name="tokenField"]:checked') : null;
+    if (asked && !chosen) { error.textContent = 'Choose the field that holds the token.'; return; }
     const body = { via: way(), ...(c ? { catalog: c.id } : { name: nameIn.value, url: urlIn.value.trim() }),
       ...(way() === 'token' ? { tokenItem: item, ...(chosen ? { tokenField: chosen.value } : {}) } : {}) };
     go.disabled = true;
