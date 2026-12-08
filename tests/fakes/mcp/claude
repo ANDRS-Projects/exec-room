@@ -53,6 +53,7 @@ with open(os.path.join(os.environ["ROOM_TEST_TMP"], "mcp-calls.ndjson"), "a") as
         # The rule for sending a draft from a Resend inbox, as Coen is told it, when the room has Resend on.
         "send_rule": note[note.find('"send_draft"'):note.find("\n", note.find('"send_draft"'))] if '"send_draft"' in note else None,
         "write_rule": note[note.find('"write_draft"'):note.find("\n", note.find('"write_draft"'))] if '"write_draft"' in note else None,
+        "archive_rule": note[note.find('"archive_thread"'):note.find("\n", note.find('"archive_thread"'))] if '"archive_thread"' in note else None,
         "claude_notion": "blocked" if "mcp__claude_ai_Notion" in flag("--disallowedTools") else "allowed" if any(t.startswith("mcp__claude_ai_Notion__") for t in flag("--allowedTools")) else "neither",
     }) + "\n")
 

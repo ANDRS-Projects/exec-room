@@ -468,6 +468,12 @@ function mcpAddress(value) {
   return url.toString();
 }
 
+// What a catalog service's tools may do when an agent calls them itself: read, or (Resend) put an inbox's existing
+// labels on a thread and take them off, which changes no email and is undone in Resend with a click. Anything else
+// a service can do goes through a card and the owner's approval, done by the Exec Room itself, or not at all.
+const AGENT_KINDS = new Set(['reads', 'labels']);
+const AGENT_KIND_TEXT = { labels: "put the inbox's existing labels on threads or take them off" };
+
 // One server from its entry, with the reason when it can't start. Entries come from "mcpServers" in room.config.json
 // (source 'config', set up by hand) and from the Exec Room settings page (source 'page', saved in data/mcp-servers.json).
 // Every entry is listed on the settings page, also the ones that are refused, so a mistake shows there. A page entry
@@ -492,7 +498,7 @@ function mcpServerFromEntry(id, e, source = 'config') {
     if (!s.url) return refuse(`the catalog entry has no web address for ${s.via === 'connect' ? 'Connect' : 'a token'}`);
     if (e.readOnlyTools != null) return refuse('a catalog entry lists its tools as "tools"; "readOnlyTools" is for servers added by hand');
     // Set up on the page: every tool the catalog marks as reading, unless the owner ticked fewer.
-    tools = e.tools == null && source === 'page' ? Object.keys(s.catalogTools).filter((t) => s.catalogTools[t] === 'reads') : e.tools;
+    tools = e.tools == null && source === 'page' ? Object.keys(s.catalogTools).filter((t) => AGENT_KINDS.has(s.catalogTools[t])) : e.tools;
   } else {
     if (e.command != null || e.args != null) return refuse('a program on this computer isn\'t supported yet: only servers at a web address');
     s.url = mcpAddress(e.url);
@@ -509,7 +515,7 @@ function mcpServerFromEntry(id, e, source = 'config') {
   if (s.catalogTools) {
     const unknown = s.tools.find((t) => !Object.hasOwn(s.catalogTools, t));
     if (unknown) return refuse(`"${unknown}" isn't one of ${s.name}'s tools in the catalog`);
-    const writes = s.tools.find((t) => s.catalogTools[t] !== 'reads');
+    const writes = s.tools.find((t) => !AGENT_KINDS.has(s.catalogTools[t]));
     if (writes) return refuse(`"${writes}" writes, and agents can't write themselves (writing goes through your approval): take it off the list`);
   }
   if (s.via === 'connect') s.tokenFrom = 'Connect';
@@ -952,19 +958,22 @@ const RESEND_API = process.env.ROOM_RESEND_API || 'https://api.resend.com';
 const RESEND_ID = /^[A-Za-z0-9._@+-]{1,200}$/;
 const RESEND_TEXT_MAX = 20000;
 const RESEND_CATALOG = 'resend';
-// The cards that read Resend before they are shown: sending a draft, and writing one.
-const RESEND_ACTIONS = ['send_draft', 'write_draft'];
+// The cards that read Resend before they are shown: sending a draft, writing one, and archiving a thread.
+const RESEND_ACTIONS = ['send_draft', 'write_draft', 'archive_thread'];
 const resendFor = (space) => (space ? roomMcp(accessOf(space)).find((s) => s.catalogId === RESEND_CATALOG) || null : null);
+// Whether agents in this room may label threads themselves: a label tool is ticked for the room's Resend server.
+const resendLabels = (space) => { const s = resendFor(space); return Boolean(s && s.tools.some((t) => s.catalogTools && s.catalogTools[t] === 'labels')); };
 const resendPath = (...parts) => parts.map((p) => `/${encodeURIComponent(p)}`).join('');
 
 async function resendRequest(s, method, p, { idempotencyKey, json = {} } = {}) {
   if (s.via === 'connect') await mcpRenew(s, MCP_RENEW_BEFORE_MS);
   const headers = { authorization: `Bearer ${s.token}`, accept: 'application/json' };
-  if (method === 'POST') headers['content-type'] = 'application/json';
+  const hasBody = method === 'POST' || method === 'PATCH';
+  if (hasBody) headers['content-type'] = 'application/json';
   if (idempotencyKey) headers['idempotency-key'] = idempotencyKey;
   let res;
   try {
-    res = await fetch(`${RESEND_API}${p}`, { method, headers, ...(method === 'POST' && { body: JSON.stringify(json) }), redirect: 'error', signal: AbortSignal.timeout(30000) });
+    res = await fetch(`${RESEND_API}${p}`, { method, headers, ...(hasBody && { body: JSON.stringify(json) }), redirect: 'error', signal: AbortSignal.timeout(30000) });
   } catch (err) {
     throw new Error(mcpScrub(s, err.name === 'TimeoutError' ? 'Resend gave no answer within 30 seconds' : `Resend couldn't be reached (${err.message})`));
   }
@@ -1081,6 +1090,39 @@ async function createDraft(rec, space) {
   return made.id;
 }
 
+// ---- Archiving a thread in a Resend inbox (archive_thread): Coen names the thread, the card shows what Resend has
+// (its subject, who wrote, how many emails), and approving moves it to the archive folder. Only ever "archive": the
+// same Resend call can move a thread to trash (deleted after 30 days) or spam, which is why agents don't get that tool
+// and why the folder is fixed here. Archiving deletes nothing and is undone in Resend by moving it back to the inbox.
+async function readThread(s, inbox, thread) {
+  const t = await resendRequest(s, 'GET', `/inboxes${resendPath(inbox)}/threads${resendPath(thread)}`);
+  if (!t || t.object !== 'inbox_thread' || typeof t.id !== 'string') throw new Error("Resend didn't return a thread for that id");
+  return { id: t.id, subject: typeof t.subject === 'string' ? t.subject.replace(/\s+/g, ' ').trim() : '', folder: typeof t.folder === 'string' ? t.folder : '' };
+}
+
+// An archive_thread card's content, read when the card is made. Throws a sentence for the chat.
+async function prepareArchiveThread(rec, space) {
+  const s = resendFor(space);
+  if (!s) throw new Error("Resend isn't on and connected in this room");
+  const inbox = await resendRequest(s, 'GET', `/inboxes${resendPath(rec.inbox)}`);
+  if (!inbox || typeof inbox.id !== 'string') throw new Error(`Resend has no inbox "${rec.inbox}"`);
+  const t = await readThread(s, inbox.id, rec.thread);
+  if (t.folder === 'archive') throw new Error('that thread is already in the archive');
+  const r = await resendRequest(s, 'GET', `/inboxes${resendPath(inbox.id)}/threads${resendPath(t.id)}/emails?limit=100`);
+  const emails = Array.isArray(r && r.data) ? r.data : [];
+  const senders = [...new Set(emails.flatMap((e) => addressList(e.from)))].slice(0, 10);
+  return { ...rec, inbox: inbox.id, thread: t.id, from: [inbox.from_name, inbox.email_address].filter((x) => typeof x === 'string' && x).join(' · '),
+    subject: t.subject, folder: t.folder, senders, emails: emails.length, moreEmails: Boolean(r && r.has_more) };
+}
+
+// Moves an approved archive_thread card's thread to the archive, and checks that Resend says it is there now.
+async function archiveThread(rec, space) {
+  const s = resendFor(space);
+  if (!s) throw new Error('Resend is no longer on and connected in this room, so nothing was archived');
+  const t = await resendRequest(s, 'PATCH', `/inboxes${resendPath(rec.inbox)}/threads${resendPath(rec.thread)}`, { json: { folder: 'archive' } });
+  if (!t || t.folder !== 'archive') throw new Error("Resend didn't say the thread is in the archive now");
+}
+
 // ---- Notion through "Connect". Notion's hosted server is a catalog service like the others,
 // but no room switches it on by itself: it follows each room's "Notion (read-only)" switch. Once Notion is connected,
 // agents read it through this connection on the plan and on a key alike, and on the plan the claude.ai Notion
@@ -1141,7 +1183,7 @@ const TOOL_GROUPS = {
   web_fetch: { label: 'Fetch known sites', tools: ['WebFetch'] },
   notion: { label: 'Notion (read-only)', tools: ['ToolSearch', ...NOTION_READ] },
   m365: { label: 'Microsoft 365 mail (read-only)', tools: ['ToolSearch', ...M365_READ] },
-  mcp: { label: "The room's MCP servers (read-only)", tools: ['ToolSearch', MCP_GROUP] },
+  mcp: { label: "The room's MCP servers (read, and Resend labels)", tools: ['ToolSearch', MCP_GROUP] },
   drafts: { label: 'Write drafts', tools: DRAFT_TOOLS },
 };
 const MODELS = { '': 'Account default', 'claude-sonnet-5': 'Sonnet 5', 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-4-5-20251001': 'Haiku 4.5' };
@@ -1238,6 +1280,7 @@ ${targets.repos.length ? `- Create a GitHub issue in one of this room's repos: {
 ` : `- Email drafts are off in this room because it has no email recipients. If the owner asks for an email, say that these can be turned on by adding the recipient (an address, or a domain) under Room settings → "Email recipients for drafts", and then ask again in a new chat. Don't write the email as a file instead.
 `}${resendFor(space) ? `- Send a draft that is already waiting in one of the Resend inboxes (e.g. a reply the inbox's own agent wrote): {"action": "send_draft", "inbox": the inbox's id or address, "draft": the draft's id (from list-inbox-drafts), "summary": "one line: who it goes to and what it answers"}. One card per draft. Name the draft only, never retype it: the server reads the draft from Resend and shows the owner exactly what would go out, and sends it only if it is unchanged when she approves. You can't write or change drafts yourself. A reply may only go to people already in its thread, a new email only to this room's recipient list${targets.allowedRecipients.length ? '' : ' (which is empty, so only replies can be sent)'}; a draft with attachments can't be sent from here.
 - Write a draft into one of the Resend inboxes, for the owner to send later (e.g. a reply the inbox's agent didn't write, or a new email): {"action": "write_draft", "inbox": the inbox's id or address, "to": one address or a list, optional "cc": the same, "subject": "one line" (a new email needs one; leave it out for a reply, which takes the thread's), "body": "plain text, signed as the inbox's sender", for a reply also "thread": the thread's id and "reply_to": the id of the email it answers, "summary": "one line"}. Approving only saves it as a draft in that inbox; nothing is sent. To send it afterwards, propose send_draft for it in a later message. The same rule applies: a reply only to people already in its thread, a new email only to this room's recipient list. An email that already has an unsent reply draft (the inbox agent's) can't get a second one: propose sending that one instead, or tell the owner.
+- Archive a thread in one of the Resend inboxes (e.g. one that is dealt with, or that needs no answer): {"action": "archive_thread", "inbox": the inbox's id or address, "thread": the thread's id (from list-inbox-threads), "summary": "one line: what the thread is and why it can go"}. One card per thread. Approving moves it to the inbox's archive; nothing is deleted. Nothing can be moved to trash or spam, or deleted.${resendLabels(space) ? ' Labels need no card: put the inbox\'s existing labels on threads or take them off yourself (you can\'t make new labels).' : ''}
 ` : ''}${targets.saveFolders.length ? `- Save a file into one of this room's save folders on the owner's computer: {"action": "save_file", "summary": "one line", "folder": one of ${targets.saveFolders.map((f) => `"${tilde(f)}"`).join(', ')}, "name": "the file name the owner will see, with its extension", and either "url": "the https link of the file to download" or "draft": "the name of a file in drafts/ (one you or a maker wrote)"}. From a link: only ${Object.keys(SAVE_WEB_TYPES).map((e) => `.${e}`).join(', ')}, up to ${SAVE_MAX_BYTES / 1024 / 1024} MB, and the extension must be what the link really is (a web page isn't a PDF); give the link to the file itself, not to a page about it. A draft is saved as Markdown (name ending in .md) or as a Word file (name ending in .docx, with its headings, lists, links and tables; images become their description); the draft itself stays in drafts/. The server saves it only after the owner approves, never over an existing file (it adds " (2)" to the name). You can't open a saved file yourself unless that folder is also one this room reads. Propose this when the owner asks for a file to be saved or kept, not for every file you read.
 `: ''}Nothing that publishes, schedules, posts or sends messages can be proposed${resendFor(space)
   ? ` (${targets.allowedRecipients.length ? 'email_draft is an exception, as the room never sends it; ' : ''}send_draft is the one thing that sends: only a draft already in a Resend inbox, unchanged, after the owner approves it on the page)`
@@ -1994,6 +2037,8 @@ function logDecision(rec, extra) {
     ...(rec.action === 'email_draft' && { domains: emailDomains(rec), subject: rec.subject }),
     // A draft to send from a Resend inbox: like an email draft, the log keeps the recipients' domains and the subject.
     ...(RESEND_ACTIONS.includes(rec.action) && Array.isArray(rec.to) && { domains: [...new Set([...rec.to, ...(rec.cc || []), ...(rec.bcc || [])].map(addressDomain))], subject: rec.subject || rec.shownSubject || '' }),
+    // A thread to archive: only its subject, as the decisions tab shows it.
+    ...(rec.action === 'archive_thread' && { subject: rec.subject || '' }),
     // Who decided, once someone has: the `pending` line of a new proposal has none.
     ...(rec.actor && { actor: rec.actor }),
     state: rec.state, at: new Date().toISOString(), ...extra,
@@ -2258,6 +2303,15 @@ function validateRec(o, space = null) {
     const subject = o.subject == null || o.subject === '' ? '' : str(String(o.subject).replace(/\s+/g, ' '), 'subject', EMAIL_SUBJECT_MAX);
     if (!threadId && !subject) throw new Error('"subject" is missing (a new email needs one)');
     return { action: 'write_draft', summary, inbox, threadId, replyTo, to, cc, subject, body: str(o.body, 'body', RESEND_TEXT_MAX) };
+  }
+  if (o.action === 'archive_thread') {
+    // Only which thread: what the card shows is read from Resend when the card is made (prepareArchiveThread).
+    if (!resendFor(space)) throw new Error("Resend isn't on and connected in this room, so it can't archive threads");
+    const id = (v, field) => {
+      if (typeof v !== 'string' || !RESEND_ID.test(v.trim())) throw new Error(`"${field}" must be the ${field === 'inbox' ? "inbox's id or address" : "thread's id"} from Resend`);
+      return v.trim();
+    };
+    return { action: 'archive_thread', summary, inbox: id(o.inbox, 'inbox'), thread: id(o.thread, 'thread') };
   }
   if (o.action === 'create_agent') {
     return { action: 'create_agent', summary, agent: validateAgent(o) };
@@ -2909,7 +2963,7 @@ function extractRecs(text, space) {
 // A proposal in a block the room doesn't read (tagged json, or with no tag) gets no card, and the page shows it as
 // a piece of code: smaller models do this. It is only noticed here, never accepted, so that the owner can be told.
 // A block counts when its JSON names one of validateRec's actions.
-const REC_ACTIONS = ['dispatch', 'github_issue', 'github_comment', 'notion_draft', 'notion_row', 'notion_page', 'notion_page_update', 'email_draft', 'send_draft', 'write_draft', 'create_agent', 'save_file'];
+const REC_ACTIONS = ['dispatch', 'github_issue', 'github_comment', 'notion_draft', 'notion_row', 'notion_page', 'notion_page_update', 'email_draft', 'send_draft', 'write_draft', 'archive_thread', 'create_agent', 'save_file'];
 function hasMisfiledRec(text) {
   const rest = text.replace(/```recommendation[^\n]*\n[\s\S]*?\n```/g, '');
   return [...rest.matchAll(/```[^\n]*\n([\s\S]*?)\n```/g)].some((m) => {
@@ -3876,7 +3930,9 @@ function mcpLine(access) {
   const on = Object.values(MCP_SERVERS).filter((s) => s.catalogId !== NOTION_CATALOG && access.mcp && access.mcp[s.id] === true);
   if (!on.length) return '';
   const usable = access.mcpServers || [];
-  const now = usable.map((s) => `${s.name} (read-only; its tools are named mcp__${s.id}__…${s.note ? `; ${s.note}` : ''})`);
+  // Read-only, unless a ticked tool may do a little more (Resend: labels), which is then said in so many words.
+  const more = (s) => [...new Set(s.tools.map((t) => (s.catalogTools || {})[t]).filter((k) => Object.hasOwn(AGENT_KIND_TEXT, k)))].map((k) => AGENT_KIND_TEXT[k]);
+  const now = usable.map((s) => `${s.name} (${more(s).length ? `read, and ${more(s).join(', ')}` : 'read-only'}; its tools are named mcp__${s.id}__…${s.note ? `; ${s.note}` : ''})`);
   const later = on.filter((s) => !usable.includes(s)).map((s) => `${s.name} (${mcpPaused.has(s.id) ? 'paused' : 'not working right now'})`);
   return `; ${now.length ? `MCP servers: ${now.join(', ')}` : 'no MCP servers right now'}${later.length ? ` (switched on but not available right now: ${later.join(', ')})` : ''}`;
 }
@@ -4084,7 +4140,8 @@ function startJob(text, dispatch = null, auto = false, maker = null, room = curr
       const key = JSON.stringify(f.rec);
       if (job.sendDrafts.has(key)) continue;
       try {
-        job.sendDrafts.set(key, { rec: await (f.rec.action === 'send_draft' ? prepareSendDraft : prepareWriteDraft)(f.rec, space) });
+        const prepare = { send_draft: prepareSendDraft, write_draft: prepareWriteDraft, archive_thread: prepareArchiveThread }[f.rec.action];
+        job.sendDrafts.set(key, { rec: await prepare(f.rec, space) });
       } catch (err) { job.sendDrafts.set(key, { error: err.message }); }
     }
   }
@@ -4129,9 +4186,10 @@ function startJob(text, dispatch = null, auto = false, maker = null, room = curr
         // has, never what an agent wrote.
         if (RESEND_ACTIONS.includes(f.rec.action)) {
           const read = job.sendDrafts && job.sendDrafts.get(JSON.stringify(f.rec));
-          const what = f.rec.action === 'send_draft' ? 'to send a draft' : 'to write a draft';
+          const what = { send_draft: 'to send a draft', write_draft: 'to write a draft', archive_thread: 'to archive a thread' }[f.rec.action];
+          const nothing = { send_draft: 'sent', write_draft: 'saved or sent', archive_thread: 'archived' }[f.rec.action];
           if (read && read.rec) file(read.rec);
-          else send({ type: 'notice', text: `${f.by ? focus.name : 'Coen'}'s proposal ${what} couldn't be used (${read ? read.error : 'Resend was not read'}). Nothing was ${f.rec.action === 'send_draft' ? 'sent' : 'saved or sent'}.` });
+          else send({ type: 'notice', text: `${f.by ? focus.name : 'Coen'}'s proposal ${what} couldn't be used (${read ? read.error : 'Resend was not read'}). Nothing was ${nothing}.` });
         } else file(f.rec);
       }
       for (const [text, by] of [[job.coenText, null], ...(focus ? [[job.focusText, focus]] : [])]) {
@@ -4650,6 +4708,22 @@ async function approveRec(rec, via) {
     return { body: { events: [decision], jobId: job.jobId } };
   }
   if (rec.action === 'send_draft') return approveSendDraft(rec, via, how);
+  if (rec.action === 'archive_thread') {
+    // Archiving deletes nothing and is undone in Resend, so it may be approved from Slack too.
+    if (!resendFor(spaceOf(rec.roomId))) return { status: 409, body: { error: "Resend is no longer on and connected in this room, so nothing can be archived. Switch it on under Room settings → Can use, or dismiss this card." } };
+    const decision = recordDecision(rec, 'approved', how);
+    try {
+      await archiveThread(rec, spaceOf(rec.roomId));
+      rec.state = 'done';
+      rec.result = { archived: true };
+    } catch (err) {
+      rec.state = 'failed';
+      rec.result = { error: err.message.slice(0, 500) };
+    }
+    saveRecs();
+    logDecision(rec, { result: rec.result });
+    return { body: { events: [decision, recResult(rec, rec.result)] } };
+  }
   if (rec.action === 'write_draft') {
     // Saving a draft sends nothing, so it may be approved from Slack too; sending it is a send_draft card, page only.
     if (!resendFor(spaceOf(rec.roomId))) return { status: 409, body: { error: "Resend is no longer on and connected in this room, so nothing can be saved. Switch it on under Room settings → Can use, or dismiss this card." } };
@@ -5124,7 +5198,9 @@ function publicMcp(s) {
     blocked: s.offered ? s.offered.filter((t) => !s.tools.includes(t)).length : null,
     // For choosing tools (servers set up on the page): what can be ticked. A catalog service's read tools; for a custom
     // server everything it offers, with the ones it calls read-only (its own claim).
-    choices: s.source !== 'page' ? null : s.catalogTools ? Object.keys(s.catalogTools).filter((t) => s.catalogTools[t] === 'reads') : s.offered || [],
+    choices: s.source !== 'page' ? null : s.catalogTools ? Object.keys(s.catalogTools).filter((t) => AGENT_KINDS.has(s.catalogTools[t])) : s.offered || [],
+    // A catalog service's tools that do more than read (Resend's labels), so the page can say so next to them.
+    kinds: s.catalogTools ? Object.fromEntries(Object.entries(s.catalogTools).filter(([, k]) => k !== 'reads' && AGENT_KINDS.has(k))) : {},
     readHint: s.readHint,
     // Where the token lives (a reference, a variable's name or "Connect"), never the token.
     tokenFrom: s.tokenFrom, tokenSource: s.tokenSource, kind: 'web', address: s.url ? new URL(s.url).host : null,
@@ -5255,7 +5331,7 @@ app.post('/api/mcp/:id/tools', (req, res) => {
   if (!Array.isArray(tools) || tools.length > 300 || tools.some((t) => typeof t !== 'string' || !MCP_TOOL_NAME.test(t))) return res.status(400).json({ error: '"tools" must be a list of tool names' });
   const choices = publicMcp(s).choices;
   const wrong = tools.find((t) => !choices.includes(t));
-  if (wrong) return res.status(400).json({ error: s.catalogTools ? `"${wrong}" isn't one of ${s.name}'s read tools.` : `${s.name} doesn't offer "${wrong}".` });
+  if (wrong) return res.status(400).json({ error: s.catalogTools ? `"${wrong}" isn't a ${s.name} tool that agents may use.` : `${s.name} doesn't offer "${wrong}".` });
   s.tools = [...new Set(tools)];
   mcpSaved[s.id] = { ...mcpSaved[s.id], [s.catalogTools ? 'tools' : 'readOnlyTools']: s.tools };
   saveMcpState();
@@ -5563,7 +5639,7 @@ function decisionsOf(space) {
     if (!rows.has(line.recId)) rows.set(line.recId, { recId: line.recId, chatId: line.roomId, decision: null, at: '', actor: null });
     const row = rows.get(line.recId);
     Object.assign(row, { action: line.action, summary: line.summary, state: line.state });
-    if (['email_draft', 'send_draft', 'write_draft'].includes(line.action)) Object.assign(row, { subject: line.subject, domains: line.domains });
+    if (['email_draft', 'send_draft', 'write_draft', 'archive_thread'].includes(line.action)) Object.assign(row, { subject: line.subject, domains: line.domains });
     // Lines written before decisions carried an actor have none: the owner is filled in below.
     if (typeof line.actor === 'string' && line.actor) row.actor = line.actor;
     const at = typeof line.at === 'string' ? line.at : '';
@@ -5591,7 +5667,7 @@ function decisionsOf(space) {
         actor: r.actor || OWNER_NAME, state: String(r.state || ''), ...(r.via && { via: r.via }),
         ...(rec && { proposer: { key: by, name: by === 'coen' ? 'Coen' : agentName(by) } }),
         chat: { id: r.chatId, ...chatLabel(index.rooms[r.chatId]) },
-        ...(['email_draft', 'send_draft', 'write_draft'].includes(r.action) && { subject: String(r.subject || ''), domains: strings(r.domains) }),
+        ...(['email_draft', 'send_draft', 'write_draft', 'archive_thread'].includes(r.action) && { subject: String(r.subject || ''), domains: strings(r.domains) }),
         // An approved draft whose text is still kept: the tab can copy it and remove it, like the card.
         ...(rec && emailKept(rec) && { draft: { to: rec.to, cc: rec.cc || [], subject: rec.subject, body: rec.body, from: rec.from || null }, keepUntil: rec.keepUntil }),
         ...(r.action === 'email_draft'
@@ -6027,7 +6103,7 @@ function slackSettle(rec, error) {
 
 const SLACK_KINDS = {
   dispatch: 'Dispatch to a maker', github_issue: 'GitHub issue', github_comment: 'GitHub comment', notion_draft: 'Notion draft', notion_row: 'Notion row',
-  notion_page: 'Notion page', notion_page_update: 'Notion page update', email_draft: 'Email draft', send_draft: 'Send a draft', write_draft: 'Write a draft', create_agent: 'New agent', save_file: 'Saved file',
+  notion_page: 'Notion page', notion_page_update: 'Notion page update', email_draft: 'Email draft', send_draft: 'Send a draft', write_draft: 'Write a draft', archive_thread: 'Archive a thread', create_agent: 'New agent', save_file: 'Saved file',
 };
 // Text an agent wrote goes into Slack as text: &, < and > escaped, so it can't mention people or channels or make links.
 const slackText = (t, max = 1500) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, max).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -6045,6 +6121,7 @@ function slackTarget(rec) {
     case 'notion_page': case 'notion_page_update': return rec.title;
     case 'email_draft': { const to = [...list(rec.to), ...list(rec.cc)]; return to.length ? `To ${to.join(', ')}` : ''; }
     case 'send_draft': case 'write_draft': { const to = [...list(rec.to), ...list(rec.cc), ...list(rec.bcc)]; return `${to.length ? `To ${to.join(', ')}` : ''}${rec.subject || rec.shownSubject ? ` · ${rec.subject || rec.shownSubject}` : ''}`; }
+    case 'archive_thread': return rec.subject ? `Thread · ${rec.subject}` : 'A thread';
     case 'save_file': return rec.where && rec.name ? `${rec.where}/${rec.name}` : rec.name;
     case 'create_agent': return rec.agent && rec.agent.name;
     default: return '';
@@ -6062,6 +6139,7 @@ function slackStatus(rec) {
     case 'running': return `✅ Approved ${where}. ${rec.then ? `${slackText(makerInfo(rec.agent).name, 80)} and ${slackText(makerInfo(rec.then).name, 80)} are` : `${slackText(makerInfo(rec.agent).name, 80)} is`} working on it.`;
     case 'done': if (rec.action === 'send_draft') return `✅ Approved ${where}. Sent.`;
       if (rec.action === 'write_draft') return `✅ Approved ${where}. Saved as a draft in Resend, not sent.`;
+      if (rec.action === 'archive_thread') return `✅ Approved ${where}. Archived in Resend.`;
       return `✅ Approved ${where}. Done.${links.length ? ` ${links.join(' · ')}` : ''}${drafts}${r.shown ? ` Saved as ${slackText(r.shown, 300)}.` : ''}`;
     case 'failed': return `⚠️ Approved ${where}, but it didn't work: ${slackText(r.error, 400)}${links.length ? ` (done before that: ${links.join(' · ')})` : ''}`;
     case 'stopped': return `✅ Approved ${where}. The run was stopped.${drafts}`;

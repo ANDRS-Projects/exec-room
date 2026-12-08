@@ -550,6 +550,7 @@ function addRecCard(rec) {
     : rec.action === 'email_draft' ? 'Proposal · email draft'
     : rec.action === 'send_draft' ? `Proposal · send ${rec.kind === 'reply' ? 'a reply' : 'an email'}`
     : rec.action === 'write_draft' ? `Proposal · write ${rec.kind === 'reply' ? 'a reply' : 'an email'} as a draft`
+    : rec.action === 'archive_thread' ? 'Proposal · archive a thread'
     : rec.action === 'notion_page' ? 'Proposal · Notion page'
     : rec.action === 'notion_page_update' ? 'Proposal · update a Notion page'
     : rec.action === 'save_file' ? 'Proposal · save a file'
@@ -655,6 +656,13 @@ function addRecCard(rec) {
     text.append(el('summary', null, 'Email text'), el('div', 'post-text', rec.body || ''));
     card.append(recField('Subject', rec.subject || rec.shownSubject || ''), text,
       el('p', 'rec-note', `${rec.kind === 'reply' ? 'A reply in its thread, only to people already in it. ' : ''}Approving saves this as a draft in the inbox in Resend. Nothing is sent: you can still change it there, and sending it is a card of its own.`));
+  } else if (rec.action === 'archive_thread') {
+    // A thread in a Resend inbox, as the server read it from Resend: what approving moves to the archive.
+    const count = rec.emails ? `${rec.emails}${rec.moreEmails ? '+' : ''} email${rec.emails === 1 && !rec.moreEmails ? '' : 's'}` : '';
+    card.append(recField('Inbox', rec.from || 'the Resend inbox'), recField('Thread', rec.subject || '(no subject)'));
+    if (rec.senders && rec.senders.length) card.append(recField('From', rec.senders.join(', ')));
+    if (count) card.append(recField('Emails', count));
+    card.append(el('p', 'rec-note', 'Approving moves this thread to the archive in Resend. Nothing is deleted, and you can move it back to the inbox there.'));
   } else if (rec.action === 'notion_page') {
     // Link the parent so the destination can be checked before approving.
     const under = el('a', null, 'open the parent page');
@@ -722,6 +730,7 @@ function addRecCard(rec) {
     email_draft: 'Approve · nothing is sent',
     send_draft: 'Approve · send it now',
     write_draft: 'Approve · save as a draft, nothing is sent',
+    archive_thread: 'Approve · archive the thread',
     github_issue: rec.public ? 'Approve · publish public issue' : 'Approve · create issue',
     github_comment: rec.public ? 'Approve · post public comment' : 'Approve · post comment',
     create_agent: rec.action === 'create_agent' ? `Approve · add ${rec.agent.name} to the room` : '',
@@ -735,7 +744,8 @@ function addRecCard(rec) {
   revise.type = 'button';
   dismiss.type = 'button';
   // Coen can't change a draft in a Resend inbox, so a send card has no Revise: dismiss it, and ask for a new one.
-  actions.append(...(rec.action === 'send_draft' ? [approve, dismiss] : [approve, revise, dismiss]));
+  // An archive card names a thread and nothing else to revise: approve it, or dismiss it.
+  actions.append(...(['send_draft', 'archive_thread'].includes(rec.action) ? [approve, dismiss] : [approve, revise, dismiss]));
 
   const form = el('form', 'rec-revise');
   form.hidden = true;
@@ -845,6 +855,8 @@ function showRecResult(ev) {
   const isNotion = isNotionUrl(ev.url);
   if (entry.rec.action === 'write_draft' && (ev.saved || ev.error)) {
     entry.status.append(ev.saved ? el('span', null, `Saved as a draft in ${entry.rec.from || 'the inbox'}. Nothing was sent.`) : el('span', 'err-text', `Not saved: ${ev.error}`));
+  } else if (entry.rec.action === 'archive_thread' && (ev.archived || ev.error)) {
+    entry.status.append(ev.archived ? el('span', null, 'Archived in Resend. Nothing was deleted.') : el('span', 'err-text', `Not archived: ${ev.error}`));
   } else if (entry.rec.action === 'send_draft' && (ev.sent || ev.error)) {
     entry.status.append(ev.sent ? el('span', null, `Sent from ${entry.rec.from || 'the inbox'}.`) : el('span', 'err-text', `Not sent: ${ev.error}`));
   } else if (entry.rec.action === 'create_agent' && ev.agent) {
@@ -3013,7 +3025,7 @@ function mcpItem(m) {
 // was set up); a custom server lists everything it offers, none ticked: only you can say which of them only read.
 function mcpToolChoices(m, details) {
   const box = el('fieldset', 'mcp-tools');
-  box.append(el('legend', null, m.origin === 'catalog' ? `Tools agents may use (${m.tools.length} of ${m.choices.length} read tools)` : `Tools agents may use (${m.tools.length} ticked)`));
+  box.append(el('legend', null, m.origin === 'catalog' ? `Tools agents may use (${m.tools.length} of ${m.choices.length})` : `Tools agents may use (${m.tools.length} ticked)`));
   if (m.origin !== 'catalog') {
     box.append(el('p', 'sec-note', m.choices.length
       ? 'Tick only tools that read. Agents can\'t write themselves (writing goes through your approval). "Says it only reads" is the server\'s own claim, not checked by the Exec Room.'
@@ -3028,6 +3040,8 @@ function mcpToolChoices(m, details) {
     box1.checked = m.tools.includes(t);
     label.append(box1, el('span', 'mcp-tool-name', t));
     if (m.origin !== 'catalog' && m.readHint.includes(t)) label.append(el('span', 'mcp-hint', 'says it only reads'));
+    // A catalog tool that does a little more than read (Resend's labels) says so; the rest only read.
+    if (m.origin === 'catalog' && m.kinds && m.kinds[t] === 'labels') label.append(el('span', 'mcp-hint', 'labels threads'));
     list.append(label);
   }
   const save = el('button', 'approve', 'Save tools');
@@ -3219,7 +3233,7 @@ function mcpSignInStarted(url, name) {
 
 const ACTION_LABELS = {
   dispatch: 'Dispatch to a maker', github_issue: 'GitHub issue', github_comment: 'GitHub comment', notion_draft: 'Notion draft', notion_row: 'Notion row',
-  notion_page: 'Notion page', notion_page_update: 'Notion page update', email_draft: 'Email draft', send_draft: 'Send a draft', write_draft: 'Write a draft', create_agent: 'New agent', save_file: 'Saved file',
+  notion_page: 'Notion page', notion_page_update: 'Notion page update', email_draft: 'Email draft', send_draft: 'Send a draft', write_draft: 'Write a draft', archive_thread: 'Archive a thread', create_agent: 'New agent', save_file: 'Saved file',
 };
 const DECISION_WORDS = { approved: 'approved', revised: 'asked for a revision', dismissed: 'dismissed' };
 const DECISIONS_ABOUT = 'Every proposal you approve, send back for a revision or dismiss in this room is listed here, across all its chats: who decided, what it was, when, and what came of it.';
@@ -3266,6 +3280,7 @@ function decisionRow(d) {
   // An email draft has its subject and the recipients' domains. An approved one whose text the room still keeps can
   // be opened, copied and removed from here too; any other has no addresses or text left.
   if (d.action === 'send_draft' || d.action === 'write_draft') row.append(el('p', 'rec-note', `Subject: ${d.subject || ''} · to ${(d.domains || []).join(', ')} (domains only)`));
+  if (d.action === 'archive_thread') row.append(el('p', 'rec-note', `Thread: ${d.subject || '(no subject)'}`));
   if (d.action === 'email_draft') {
     row.append(el('p', 'rec-note', `Subject: ${d.subject || ''} · to ${(d.domains || []).join(', ')} (domains only)`));
     if (d.draft && Array.isArray(d.draft.to) && typeof d.draft.body === 'string') {
@@ -3281,6 +3296,7 @@ function decisionRow(d) {
     : d.action === 'email_draft' ? 'Nothing was sent from the room.'
     : d.action === 'send_draft' ? ({ done: 'Sent.', failed: 'Not sent.' }[d.state] || 'Not sent yet.')
     : d.action === 'write_draft' ? ({ done: 'Saved as a draft. Nothing was sent.', failed: 'Not saved. Nothing was sent.' }[d.state] || 'Nothing was sent.')
+    : d.action === 'archive_thread' ? ({ done: 'Archived. Nothing was deleted.', failed: 'Not archived.' }[d.state] || 'Not archived yet.')
     : { done: 'Done.', failed: 'Failed.', stopped: 'Stopped.', running: 'In progress.' }[d.state] || 'No result logged.';
   const outcome = el('div', 'decision-outcome');
   outcome.append(el('span', null, words));

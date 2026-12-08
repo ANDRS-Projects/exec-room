@@ -3363,8 +3363,13 @@ try:
     rs_entry = json.load(open(os.path.join(opts.root, "mcp-catalog.json")))["resend"]
     RS_CHANGES = ("send", "reply", "forward", "create", "update", "remove", "add", "set", "cancel", "share", "verify", "batch", "duplicate", "publish", "enable", "revoke", "rotate", "replay", "manage", "connect", "disconnect", "compose")
     out("M7 Resend: Connect only, full access, the claude.ai connector blocked when it's on", (rs_entry["connect"], "token" in rs_entry, rs_entry["claudeAi"], rs_entry["check"]["tool"]))
-    out("M7 Resend: only reading tools, none that sends or changes anything", (sorted(rs_entry["tools"]), sorted(set(rs_entry["tools"].values())),
-        sorted(t for t in rs_entry["tools"] if t.split("-")[0] in RS_CHANGES), all(t.split("-")[0] in ("list", "get", "search") for t in rs_entry["tools"])))
+    # Reading tools, and the two that put an existing label on a thread or take one off. Never the tool that moves a
+    # thread (it can move one to trash), makes labels, or anything else that changes or sends.
+    rs_reads = [t for t, k in rs_entry["tools"].items() if k == "reads"]
+    out("M7 Resend: reading tools, none that sends or changes anything", (sorted(rs_reads), sorted(set(rs_entry["tools"].values())),
+        sorted(t for t in rs_reads if t.split("-")[0] in RS_CHANGES), all(t.split("-")[0] in ("list", "get", "search") for t in rs_reads)))
+    out("M7 Resend: agents may only label threads besides reading", (sorted(t for t, k in rs_entry["tools"].items() if k != "reads"),
+        [t for t in ("update-inbox-thread", "create-inbox-label", "set-inbox-thread-labels", "remove-inbox-thread", "remove-inbox-label") if t in rs_entry["tools"]]))
     # The plain-language texts of every catalog service: what agents can do, what the Exec Room does after approval
     # (only where something is approved), what never happens, and the line for a room's switch.
     real_catalog = json.load(open(os.path.join(opts.root, "mcp-catalog.json")))
@@ -3392,6 +3397,8 @@ try:
             "d-agent3": {"to": ["bob@partner.test"], "subject": "", "text": "Sam's own reply.", "thread_id": "th-1", "reply_to_email_id": "em-3"},
         }
         created = []
+        threads = {"th-1": {"subject": "Tuesday", "folder": "inbox"}, "th-2": {"subject": "Old news", "folder": "archive"}}
+        patches = []
 
         @staticmethod
         def draft(did):
@@ -3429,6 +3436,9 @@ try:
                 return self.reply(200, FakeResend.inbox) if parts[1] in ("ib-1", "sam@mail.test") else self.reply(404, {"message": "Inbox not found"})
             if parts[:3] == ["inboxes", "ib-1", "drafts"] and len(parts) == 4:
                 return self.reply(200, FakeResend.draft(parts[3])) if parts[3] in FakeResend.drafts else self.reply(404, {"message": "Draft not found"})
+            if parts[:3] == ["inboxes", "ib-1", "threads"] and len(parts) == 4:
+                t = FakeResend.threads.get(parts[3])
+                return self.reply(200, {"object": "inbox_thread", "id": parts[3], **t, "labels": [], "read": True}) if t else self.reply(404, {"message": "Thread not found"})
             if parts == ["inboxes", "ib-1", "threads", "th-1", "emails"]:
                 return self.reply(200, {"object": "list", "has_more": False, "data": [
                     {"id": "em-1", "direction": "outbound", "from": "Sam <sam@mail.test>", "to": ["bob@partner.test"], "cc": [], "subject": "Tuesday"},
@@ -3466,6 +3476,19 @@ try:
                 return self.reply(200, {"id": f"sent-{len(FakeResend.sends)}"})
             self.reply(404, {"message": "not found"})
 
+        def do_PATCH(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+            if not self.authed():
+                return
+            parts = [urllib.parse.unquote(p) for p in self.path.strip("/").split("/")]
+            if parts[:3] == ["inboxes", "ib-1", "threads"] and len(parts) == 4 and parts[3] in FakeResend.threads:
+                with FakeResend.lock:
+                    FakeResend.patches.append((parts[3], body))
+                    if "folder" in body:
+                        FakeResend.threads[parts[3]]["folder"] = body["folder"]
+                return self.reply(200, {"object": "inbox_thread", "id": parts[3], **FakeResend.threads[parts[3]], "labels": [], "read": True})
+            self.reply(404, {"message": "not found"})
+
     fake_resend = ThreadingHTTPServer(("127.0.0.1", RESEND_PORT), ResendHandler)
     threading.Thread(target=fake_resend.serve_forever, daemon=True).start()
     rbase = f"http://127.0.0.1:{RESEND_PORT}"
@@ -3474,7 +3497,7 @@ try:
         json.dump({"resend": {**rs_entry, "token": {"url": f"{rbase}/mcp"}, "check": {"tool": "list-inboxes", "arguments": {}}}}, f)
     resend_config = os.path.join(TMP, "room.config.resend.json")
     with open(resend_config, "w") as f:
-        json.dump({"notionDatabases": {}, "mcpServers": {"resend": {"catalog": "resend", "tokenEnv": "SUITE_MCP_TOKEN", "tools": ["list-inboxes", "get-inbox-draft"]}}}, f)
+        json.dump({"notionDatabases": {}, "mcpServers": {"resend": {"catalog": "resend", "tokenEnv": "SUITE_MCP_TOKEN", "tools": ["list-inboxes", "get-inbox-draft", "add-inbox-thread-labels"]}}}, f)
     data = os.path.join(TMP, "data-resend")
     rooms = default_rooms()
     rooms["workspaces"]["exec"]["targets"].update(notionDbs=[], notionPlaces=[], allowedRecipients=["client.example"])
@@ -3571,6 +3594,29 @@ try:
         out("M9 the job log keeps the subject and domains, never the text", (sorted({(l["state"], l.get("subject"), tuple(l.get("domains") or [])) for l in logged}),
             any("Tuesday works" in json.dumps(l) or "attached in spirit" in json.dumps(l) for l in logged)))
         out("M9 nothing was sent by writing drafts", len(FakeResend.sends) == sent_before)
+
+        # M10: archiving a thread (archive_thread) and labels. Agents label threads themselves with the label tool that
+        # is ticked; archiving is a card that names a thread, shows what Resend has, and on approval moves it to the
+        # archive and nowhere else. Nothing is deleted or sent.
+        archive = lambda thread, inbox="sam@mail.test": "REC: " + json.dumps({"action": "archive_thread", "summary": f"Archive {thread}", "inbox": inbox, "thread": thread})
+        evs = turn(archive("th-1"))
+        run = [json.loads(l) for l in open(os.path.join(TMP, "mcp-calls.ndjson"))][-1]
+        out("M10 Coen is told how to archive, and that labels need no card", ((run["archive_rule"] or "")[:100], "Labels need no card" in (run["archive_rule"] or "")))
+        out("M10 agents are told they may label, and get only the ticked label tool", ("put the inbox's existing labels on threads" in (run["note"] or ""),
+            [t for t in run["allowed_mcp"] if "label" in t or "thread" in t]))
+        acards = [e["rec"] for e in evs if e["type"] == "recommendation"]
+        ashow = lambda r: {k: r.get(k) for k in ("action", "inbox", "thread", "from", "subject", "folder", "senders", "emails", "moreEmails")}
+        out("M10 the card shows the thread as Resend has it", ([ashow(r) for r in acards], [e["text"] for e in evs if e["type"] == "notice"], FakeResend.patches))
+        evs = turn(archive("th-2") + " " + archive("th-9") + " " + archive("bad id!"))
+        out("M10 refused: already archived, unknown thread, not an id", [e["text"] for e in evs if e["type"] == "notice"])
+        if len(acards) != 1:
+            raise SystemExit("M10: expected one archive card")
+        code, body, _ = call(f"/api/recs/{acards[0]['recId']}/approve", {})
+        out("M10 approving moves the thread to the archive and nowhere else", (code, [e.get("state") or e.get("decision") for e in json.loads(body)["events"]],
+            json.loads(body)["events"][-1].get("archived"), FakeResend.patches, FakeResend.threads["th-1"]["folder"]))
+        logged = [json.loads(l) for l in open(os.path.join(data, "jobs.ndjson")) if '"archive_thread"' in l]
+        out("M10 the job log keeps the thread's subject", sorted({(l["state"], l.get("subject")) for l in logged}))
+        out("M10 nothing was sent by archiving", len(FakeResend.sends) == sent_before)
     finally:
         s.stop()
         fake_resend.shutdown()
