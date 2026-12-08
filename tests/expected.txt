@@ -12,6 +12,8 @@ A static /mark.svg: 200
 A static /vendor/inter/inter-latin-wght-normal.woff2: 200
 A static /.gitignore: 404
 A static /%2e%2e/package.json: 404
+A the page's copy of marked.umd.js is the installed library: True
+A the page's copy of purify.min.js is the installed library: True
 A static /tool-step.js: 200
 A page loads tool-step.js before room.js: True
 A tool step: Reading plan.md… · 1 tool call | Read plan.md

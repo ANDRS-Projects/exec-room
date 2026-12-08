@@ -152,6 +152,13 @@ try:
         out("A GET /spike.html", call("/spike.html")[0])
         for path in ["/room.js", "/room.css", "/vendor/marked.umd.js", "/vendor/purify.min.js", "/avatars/coen.svg", "/theme.json", "/mark.svg", "/vendor/inter/inter-latin-wght-normal.woff2", "/.gitignore", "/%2e%2e/package.json"]:
             out(f"A static {path}", call(path)[0])
+        # The page loads its own copies of marked and DOMPurify (public/vendor). Dependabot updates only package.json and
+        # the lock file, so a copy that isn't the installed library, byte for byte, fails here: copy it from node_modules
+        # (marked/lib/marked.umd.js, dompurify/dist/purify.min.js) after an update.
+        for copy, lib in [("marked.umd.js", "marked/lib/marked.umd.js"), ("purify.min.js", "dompurify/dist/purify.min.js")]:
+            mine = open(os.path.join(opts.root, "public", "vendor", copy), "rb").read()
+            installed = open(os.path.join(opts.root, "node_modules", lib), "rb").read()
+            out(f"A the page's copy of {copy} is the installed library", mine == installed)
 
         def steps(calls, fn="([n, name, detail]) => ctx.ToolStep.summary(n, ctx.ToolStep.doing(name, detail)) + ' | ' + ctx.ToolStep.trail(n, ctx.ToolStep.done(name, detail))"):
             # the page's tool line for each [count, name, detail], "while the step lasts | once it is over", from public/tool-step.js run in node's vm
