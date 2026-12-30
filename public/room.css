@@ -497,6 +497,7 @@ body.chats-open .chats { display: flex; flex-direction: column; gap: 8px; min-he
 .avatar-option.in-use img { opacity: 0.4; }
 .avatar-option.in-use:hover img, .avatar-option.in-use:has(input:checked) img { opacity: 1; }
 /* The built-in agents' own animals: on their own line under a label, each with its agent's name; not options. */
+.avatar-set { flex-basis: 100%; margin-top: 6px; font-size: 12px; font-weight: 600; }
 .avatar-note { flex-basis: 100%; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .avatar-option.taken { cursor: default; flex-direction: column; align-items: center; gap: 2px; border-radius: 0; }
 .avatar-option.taken img { opacity: 0.4; filter: grayscale(1); }
@@ -611,6 +612,14 @@ body.chats-open .chats { display: flex; flex-direction: column; gap: 8px; min-he
 @media (max-width: 560px) { .mcp-details { padding-left: 14px; } }
 .mcp-switch:focus-visible { outline: 2px solid var(--coen); outline-offset: 2px; }
 #exec-settings .viewer-head h2 { font-family: inherit; }
+/* The icon pack for the whole Exec Room: one option per pack, with a few of its animals. */
+.icon-packs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.icon-pack { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.icon-pack:has(input:checked) { border-color: var(--text); }
+.icon-pack:has(input:focus-visible) { outline: 2px solid var(--coen); outline-offset: 2px; }
+.icon-pack-name { font-size: 13px; font-weight: 600; }
+.icon-pack-faces { display: flex; gap: 4px; }
+.icon-pack-faces img { width: 36px; height: 36px; border-radius: 50%; }
 #exec-settings .mcp-head { margin-top: 18px; }
 #exec-settings .mcp-head:first-child { margin-top: 0; }
 .mcp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 4px; }

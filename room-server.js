@@ -1189,9 +1189,51 @@ const TOOL_GROUPS = {
 const MODELS = { '': 'Account default', 'claude-sonnet-5': 'Sonnet 5', 'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-4-5-20251001': 'Haiku 4.5' };
 const RESERVED_KEYS = new Set(['coen', 'owner', 'room', 'custom']);
 const AGENT_NAME = /^[A-Za-z][A-Za-z0-9 -]{0,22}[A-Za-z0-9]$/;
-// Risograph avatar presets for room-built agents, one SVG per animal in public/avatars/presets/.
-const AVATARS = fs.readdirSync(path.join(__dirname, 'public', 'avatars', 'presets'))
-  .filter((f) => /^[a-z]+\.svg$/.test(f)).map((f) => f.slice(0, -4)).sort();
+// Avatar presets for room-built agents, one file per animal in public/avatars/presets/, in packs. The Risograph pack is
+// lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png, from old engravings:
+// SOURCES.md there). The same animal has the same name in every pack.
+const PRESETS = fs.readdirSync(path.join(__dirname, 'public', 'avatars', 'presets'))
+  .filter((f) => /^([a-z]+\.svg|[a-z]+-[a-z]+\.png)$/.test(f)).map((f) => f.slice(0, -4)).sort();
+const avatarType = (id) => (id.includes('-') ? 'png' : 'svg');
+const packOf = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
+const animalOf = (id) => id.split('-').pop();
+const inPack = (animal, pack) => (pack === 'risograph' ? animal : `${pack}-${animal}`);
+// Coen's animal. In the Risograph pack he has his own picture (public/avatars/coen.svg), in a later pack it's that
+// pack's preset; either way it's his alone, so no room-built agent can pick it.
+const BUILT_IN_ANIMALS = { coen: 'owl' };
+const AVATARS = PRESETS.filter((id) => !Object.values(BUILT_IN_ANIMALS).includes(animalOf(id)));
+const PACKS = [...new Set(['risograph', ...PRESETS.map(packOf)])];
+// Which pack the whole Exec Room shows, chosen in the Exec Room settings. No file yet, or one that can't be read or
+// names a pack that isn't there: Risograph.
+const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+let iconPack = 'risograph';
+try {
+  const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')).iconPack;
+  if (PACKS.includes(saved)) iconPack = saved;
+} catch { /* nothing chosen yet */ }
+function saveSettings() {
+  const tmp = `${SETTINGS_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ iconPack }, null, 2));
+  fs.renameSync(tmp, SETTINGS_FILE);
+}
+const packAvatars = () => AVATARS.filter((id) => packOf(id) === iconPack);
+// The icon a room-built agent shows in the chosen pack: the one picked for it in that pack, else the same animal as its
+// own, else its own (an animal the pack doesn't have). Switching packs changes nothing that is stored, so switching
+// back brings the earlier icons back.
+function shownAvatar(a) {
+  if (!a.avatar) return '';
+  const picked = a.avatarPicks && a.avatarPicks[iconPack];
+  return [picked, inPack(animalOf(a.avatar), iconPack), a.avatar].find((id) => AVATARS.includes(id)) || '';
+}
+// What to store when an agent is saved with this icon. The one it already shows: nothing changes. Another animal: that
+// is its pick in that pack, and a pick made in another pack stays. '' (its initial) is in no pack, so it clears them.
+function avatarChoice(existing, id) {
+  if (!existing) return { avatar: id };
+  if (id === shownAvatar(existing)) return { avatar: existing.avatar ?? '', avatarPicks: existing.avatarPicks };
+  if (!id) return { avatar: '', avatarPicks: undefined };
+  const before = existing.avatarPicks || (existing.avatar ? { [packOf(existing.avatar)]: existing.avatar } : {});
+  return { avatar: id, avatarPicks: { ...before, [packOf(id)]: id } };
+}
 // Notion rows only in a room's own Notion databases (Room settings → Can propose), always with the draft value chosen
 // for that database. The server only creates pages (a long page's remaining content is appended to the page it just
 // created); what the integration could write beyond that is decided by what the owner shares with it in Notion.
@@ -1306,7 +1348,7 @@ ${briefNote(space) ? `${briefNote(space)}\n\n` : ''}${handOver}${proposalRules(s
 
 the owner added these advisors to the room; consult them through the Agent tool like the other execs: ${advisors.map((a) => `${a.name} (subagent_type "${customAgentName(a.key)}"), ${a.does}`).join('; ')}.` : ''}
 
-When the owner asks for a new agent in the room, design it and propose it: {"action": "create_agent", "summary": "one line", "name": "a short first name (letters, digits, spaces)", "role": "advisor" (you consult it for advice) or "maker" (it does a job after the owner approves a dispatch and writes into drafts/), "does": "one line: what it's for", "instructions": "markdown: its job, the steps or script it follows, its rules, its output format", "tools": a list from ${Object.entries(TOOL_GROUPS).map(([k, g]) => `"${k}" (${g.label})`).join(', ')}, optional "model": one of ${Object.keys(MODELS).filter(Boolean).map((m) => `"${m}"`).join(', ')}, optional "avatar": a risograph animal that fits its job, one of ${AVATARS.map((a) => `"${a}"`).join(', ')}${freeAvatars().length ? ` (prefer one no other agent has yet: ${freeAvatars().map((a) => `"${a}"`).join(', ')})` : ''}, or "" to show its initial}. When the owner names an avatar or a model in the request, use exactly that one. Give it only the tools its job needs; makers always get drafts. Nothing else about the room changes: it gets no other tools and no other actions.`;
+When the owner asks for a new agent in the room, design it and propose it: {"action": "create_agent", "summary": "one line", "name": "a short first name (letters, digits, spaces)", "role": "advisor" (you consult it for advice) or "maker" (it does a job after the owner approves a dispatch and writes into drafts/), "does": "one line: what it's for", "instructions": "markdown: its job, the steps or script it follows, its rules, its output format", "tools": a list from ${Object.entries(TOOL_GROUPS).map(([k, g]) => `"${k}" (${g.label})`).join(', ')}, optional "model": one of ${Object.keys(MODELS).filter(Boolean).map((m) => `"${m}"`).join(', ')}, optional "avatar": an animal that fits its job, one of ${packAvatars().map((a) => `"${a}"`).join(', ')}${freeAvatars().length ? ` (prefer one no other agent has yet: ${freeAvatars().map((a) => `"${a}"`).join(', ')})` : ''}, or "" to show its initial}. When the owner names an avatar or a model in the request, use exactly that one. Give it only the tools its job needs; makers always get drafts. Nothing else about the room changes: it gets no other tools and no other actions.`;
 }
 const MAKER_NOTE = `You were dispatched from the owner's Exec Room: Coen (COO) proposed this job and the owner approved it. Save your output as a markdown file in drafts/, named YYYY-MM-DD-<your-first-name>-<short-topic>.md, and end with one short line saying what you saved. Everything else is read-only. Your own instructions may include steps that need tools you don’t have in this room (logging, posting, sending, scheduling). Skip them and mention this skip: once you’re done, the room takes your draft from there, and Coen proposes what the room can do with it for the room's owner to approve. Do not prefix your messages with your name. Follow your own format and style rules: the brief tells you what to make, not how, unless it says the owner asked for a specific format.`;
 
@@ -1426,8 +1468,9 @@ function makerAgents(key) {
   return { [customAgentName(key)]: customDefinition(a) };
 }
 
-// The presets no room-built agent uses yet: Coen is told these, so two agents don't get the same animal by accident.
-const freeAvatars = () => AVATARS.filter((a) => !Object.values(custom).some((c) => c.avatar === a));
+// The chosen pack's presets no room-built agent shows yet: Coen is told these, so two agents don't get the same animal
+// by accident.
+const freeAvatars = () => packAvatars().filter((id) => !Object.values(custom).some((c) => shownAvatar(c) === id));
 
 // Checked the same way whether the owner fills in the form or Coen proposes it.
 function validateAgent(o, { existingKey = null } = {}) {
@@ -1453,19 +1496,19 @@ function validateAgent(o, { existingKey = null } = {}) {
   const model = o.model == null ? '' : o.model;
   if (!Object.hasOwn(MODELS, model)) throw new Error(`"model" must be one of ${Object.keys(MODELS).filter(Boolean).join(', ')}`);
   // '' shows the agent's initial. A new agent without a choice gets the first preset nobody uses yet;
-  // an edit without one keeps its avatar.
-  if (o.avatar != null && o.avatar !== '' && !AVATARS.includes(o.avatar)) throw new Error(`"avatar" must be one of ${AVATARS.join(', ')}`);
-  const taken = new Set(Object.values(custom).filter((a) => a.key !== key).map((a) => a.avatar));
-  const avatar = o.avatar != null ? o.avatar : existingKey ? custom[existingKey].avatar ?? '' : AVATARS.find((a) => !taken.has(a)) || '';
+  // an edit without one keeps its avatar. An animal from another pack is fine too: a proposal can be older than a switch.
+  if (o.avatar != null && o.avatar !== '' && !AVATARS.includes(o.avatar)) throw new Error(`"avatar" must be one of ${packAvatars().join(', ')}`);
+  const existing = existingKey ? custom[existingKey] : null;
+  const icon = avatarChoice(existing, o.avatar ?? (existing ? shownAvatar(existing) : freeAvatars()[0] || ''));
   const tone = (existingKey && custom[existingKey].tone) || freeTone(Object.values(custom).filter((a) => a.key !== key));
   return {
     key, name, role: o.role, does: str(o.does, 'does', 200).replace(/\s+/g, ' '),
-    instructions: str(o.instructions, 'instructions', 20000), tools, model, avatar, tone,
+    instructions: str(o.instructions, 'instructions', 20000), tools, model, ...icon, tone,
   };
 }
 
 function publicAgent(a) {
-  return { key: a.key, name: a.name, role: a.role, does: a.does, instructions: a.instructions, tools: a.tools, model: a.model, avatar: a.avatar ?? '', tone: a.tone, createdBy: a.createdBy };
+  return { key: a.key, name: a.name, role: a.role, does: a.does, instructions: a.instructions, tools: a.tools, model: a.model, avatar: shownAvatar(a), tone: a.tone, createdBy: a.createdBy };
 }
 
 // A foreground consult's result wraps the peer's report for Coen: a hand-back header, the report
@@ -4759,7 +4802,7 @@ async function approveRec(rec, via) {
       saveCustom();
       joinSpace(spaceOf(rec.roomId), agent.key);
       rec.state = 'done';
-      rec.result = { agent: { key: agent.key, name: agent.name, role: agent.role, avatar: agent.avatar } };
+      rec.result = { agent: { key: agent.key, name: agent.name, role: agent.role, avatar: shownAvatar(agent) } };
     } catch (err) {
       rec.state = 'failed';
       rec.result = { error: err.message };
@@ -5018,8 +5061,26 @@ app.get('/api/agents', (req, res) => {
     agents: Object.values(custom).map(publicAgent),
     toolGroups: Object.entries(TOOL_GROUPS).map(([key, g]) => ({ key, label: g.label })),
     models: Object.entries(MODELS).map(([id, label]) => ({ id, label })),
-    avatars: AVATARS,
+    avatars: packAvatars(),
+    // The built-in agents' icons in a pack that has its own; in the Risograph pack they're public/avatars/<key>.svg.
+    builtInAvatars: iconPack === 'risograph' ? {} : Object.fromEntries(Object.entries(BUILT_IN_ANIMALS).map(([key, animal]) => [key, inPack(animal, iconPack)]).filter(([, id]) => PRESETS.includes(id))),
+    pack: iconPack,
+    // With a few of each pack's animals to show next to its name.
+    packs: PACKS.map((id) => ({ id, examples: AVATARS.filter((a) => packOf(a) === id && ['lion', 'penguin', 'raven', 'whale'].includes(animalOf(a))) })),
   });
+});
+
+// The icon pack for the whole Exec Room (Exec Room settings).
+app.post('/api/settings/icon-pack', (req, res) => {
+  const pack = req.body && req.body.pack;
+  if (!PACKS.includes(pack)) return res.status(400).json({ error: `"pack" must be one of ${PACKS.join(', ')}` });
+  const before = iconPack;
+  iconPack = pack;
+  try { saveSettings(); } catch (err) {
+    iconPack = before;
+    return res.status(500).json({ error: `couldn't save the choice: ${err.message}` });
+  }
+  res.json({ pack: iconPack });
 });
 
 app.post('/api/agents', (req, res) => {
@@ -5054,14 +5115,15 @@ app.post('/api/agents/:key', (req, res) => {
 // Outside the room nothing narrows its tools except this `tools:` line, so it lists exactly the room groups it has.
 function agentMarkdown(a) {
   const yaml = (v) => (/^[\w(]/.test(v) && !/: |#|\n/.test(v) ? v : JSON.stringify(v));
+  const icon = shownAvatar(a);
   const front = [
     `name: ${a.key}`,
     `alias: ${a.name}`,
     `description: ${yaml(a.does)}`,
     a.model ? `model: ${a.model}` : null,
     `tools: ${[...groupTools(a.tools)].filter((t) => t !== MCP_GROUP).join(', ')}`,
-    a.avatar ? `avatar_note: "${a.avatar[0].toUpperCase()}${a.avatar.slice(1)}, a risograph preset from Exec Room"` : null,
-    a.avatar ? 'avatar_svg: avatar.svg' : null,
+    icon ? `avatar_note: "${icon[0].toUpperCase()}${icon.slice(1).replace('-', ' ')}, a${avatarType(icon) === 'svg' ? ' risograph' : 'n engraving'} preset from Exec Room"` : null,
+    icon ? `avatar_${avatarType(icon)}: avatar.${avatarType(icon)}` : null,
   ].filter(Boolean);
   return `---\n${front.join('\n')}\n---\n\nYou are ${a.name}. Your job: ${a.does}\n\n${a.instructions}\n`;
 }
@@ -5077,7 +5139,8 @@ app.post('/api/agents/:key/export', (req, res) => {
   // Quoted: a work folder or an app's own folder may have a space in its name (~/Exec Room).
   const q = (f) => `'${f.replace(/'/g, `'\\''`)}'`;
   const steps = [`mkdir -p ${target}`, `cp ${q(path.join(DRAFTS_DIR, name))} ${target}/AGENT.md`];
-  if (a.avatar) steps.push(`cp ${q(path.join(__dirname, 'public', 'avatars', 'presets', `${a.avatar}.svg`))} ${target}/avatar.svg`);
+  const icon = shownAvatar(a);
+  if (icon) steps.push(`cp ${q(path.join(__dirname, 'public', 'avatars', 'presets', `${icon}.${avatarType(icon)}`))} ${target}/avatar.${avatarType(icon)}`);
   logAgentChange('exported', a);
   res.json({ name, folder: `agents/${a.key}`, exists: fs.existsSync(path.join(AGENTS_DIR, a.key)), install: steps.join(' && ') });
 });

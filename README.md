@@ -15,7 +15,7 @@ The room starts with one agent: **Coen**, the room lead. Every message goes to h
 - **Advisors** — Coen consults them before he answers (for example a technical or a marketing advisor).
 - **Makers** — they do a job after you approve it and save the result as a draft (for example a writer or an image-prompt maker).
 
-Each agent gets a name, a job description, instructions, the tools it may use and an avatar from the preset set.
+Each agent gets a name, a job description, instructions, the tools it may use and an animal as its icon.
 
 ## Features
 
@@ -33,6 +33,7 @@ Each agent gets a name, a job description, instructions, the tools it may use an
 - **Attach a file to a message** — text, PDF or images; agents can read it for that turn only, then the room deletes it
 - **Claude plan or API key** — runs use your Claude plan by default; start the room with `npm run room:key` to pay with an Anthropic API key instead, with a spend cap per run and per day
 - **Local, with tight permissions** — binds to 127.0.0.1, read-only tools, writes only in `drafts/`, secret files blocked
+- **Two icon packs** — the same 23 animals drawn as a Risograph print or taken from old natural history engravings (Naturalist); choose one in Exec Room settings and every agent changes along, Coen included. Where each engraving comes from is listed in [SOURCES.md](public/avatars/presets/SOURCES.md)
 - **Keyboard and screen reader** — everything is reachable with the keyboard, and a screen reader is told when a turn ends and when a proposal is waiting (see [Accessibility](#accessibility))
 
 
