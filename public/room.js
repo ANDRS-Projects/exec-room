@@ -1449,16 +1449,23 @@ let avatars = [];
 let iconPack = 'risograph';
 let iconPacks = [];
 let builtInAvatars = {};
+let moods = {};
 const toolLabel = (key) => (toolGroups.find((g) => g.key === key) || { label: key }).label;
 const modelLabel = (id) => (models.find((m) => m.id === (id || '')) || { label: id }).label;
 
 // The Risograph pack is lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png, voyages-lion.png).
+// Moods has faces instead of animals (moods-proud.png); the server says which animal each goes with.
 const presetSrc = (id) => `avatars/presets/${id}.${id.includes('-') ? 'png' : 'svg'}`;
 const presetSet = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const animalOf = (id) => {
+  const name = id.split('-').pop();
+  return (presetSet(id) === 'moods' && moods[name]) || name;
+};
+
 // The same animal in the chosen pack, for a proposed agent: that's how it will look once approved.
-const inChosenPack = (id) => avatars.find((a) => a.split('-').pop() === id.split('-').pop()) || id;
+const inChosenPack = (id) => avatars.find((a) => animalOf(a) === animalOf(id)) || id;
 
 // A built-in agent's own SVG, or its animal in a later pack.
 const builtInSrc = (key) => (builtInAvatars[key] ? presetSrc(builtInAvatars[key]) : `avatars/${key}.svg`);
@@ -1511,6 +1518,7 @@ async function loadAgentList() {
     iconPack = data.pack || 'risograph';
     iconPacks = data.packs || [];
     builtInAvatars = data.builtInAvatars || {};
+    moods = data.moods || {};
     for (const key of CUSTOM.keys()) { MAKERS.delete(key); delete NAMES[key]; }
     CUSTOM.clear();
     for (const a of data.agents) {
@@ -1627,10 +1635,10 @@ function renderAvatarPicker(selected, usedBy = new Map()) {
   const own = selected && !avatars.includes(selected) ? [selected] : [];
   for (const id of [...avatars, ...own, '']) {
     // A line with the pack's name before its first animal, and one before the initial, which is in no pack.
-    const here = own.includes(id) ? `Its icon now (${capital(presetSet(id))})` : id ? capital(presetSet(id)) : 'No animal';
+    const here = own.includes(id) ? `Its icon now (${capital(presetSet(id))})` : id ? capital(presetSet(id)) : 'No picture';
     if (here !== set) grid.appendChild(el('span', 'avatar-set', here));
     set = here;
-    const name = id.replace('-', ' ');
+    const name = presetSet(id) === 'moods' ? id.split('-').pop() : id.replace('-', ' ');
     const users = usedBy.get(id);
     const label = el('label', `avatar-option${users ? ' in-use' : ''}`);
     label.title = id ? `${name}${users ? ` · used by ${users.join(', ')}` : ''}` : 'Initial only';

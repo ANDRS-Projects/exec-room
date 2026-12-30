@@ -3,6 +3,8 @@
 - **Risograph** (`*.svg`): drawn for the room.
 - **Voyages** (`voyages-*.png`): drawn for the room, the same animals as machines in the spirit of Jules Verne's *Voyages
   extraordinaires*. No old pictures were used.
+- **Moods** (`moods-*.png`): drawn for the room, 24 faces named after their expression. Each goes with one animal of the
+  other packs (`MOODS` in `room-server.js`).
 - **Naturalist** (`naturalist-*.png`): made from old pictures, listed below.
 
 ## The Naturalist icons
@@ -44,4 +46,4 @@ The whale is the one to know about when you share these icons: it is from 1927, 
 Europe its rights could change if the artist is identified.
 
 The owl is Coen's own: it shows as his icon while the Naturalist or the Voyages pack is on and can't be picked for
-another agent.
+another agent. In Moods he has the wise face.

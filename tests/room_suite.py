@@ -474,6 +474,9 @@ try:
         out("H both packs have the same animals", (risograph == [a for a in engravings if a not in reserved], len(risograph), len(engravings)))
         voyages = sorted(f[8:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.startswith("voyages-"))
         out("H Voyages has them too", (voyages == engravings, len(voyages)))
+        # Moods has faces: each goes with one animal, and every animal has one.
+        moods = sorted(f[6:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.startswith("moods-"))
+        out("H Moods has a face for every animal", (moods == sorted(listing["moods"]), sorted(listing["moods"].values()) == engravings, len(moods)))
         out("H risograph is on at the start", (listing["pack"], [(p["id"], p["examples"]) for p in listing["packs"]], listing["builtInAvatars"]))
         nova = {"name": "Nova", "role": "advisor", "does": "reviews pricing pages.", "instructions": "## Rules\n- Cite the page.", "tools": ["files", "web_search"]}
         for label, body in [("reserved name", {**nova, "name": "Coen"}), ("bad tool", {**nova, "tools": ["Bash"]}),
@@ -514,6 +517,11 @@ try:
         exp = json.loads(call("/api/agents/nova/export", {})[1])
         out("H export Voyages", (exp["install"].endswith("/public/avatars/presets/voyages-stag.png' ~/.claude/agents/nova/avatar.png"), [l for l in open(draft).read().splitlines() if l.startswith("avatar")]))
         os.remove(draft)
+        call("/api/settings/icon-pack", {"pack": "moods"})
+        exp = json.loads(call("/api/agents/nova/export", {})[1])
+        out("H export Moods", (exp["install"].endswith("/public/avatars/presets/moods-confident.png' ~/.claude/agents/nova/avatar.png"), [l for l in open(draft).read().splitlines() if l.startswith("avatar")]))
+        os.remove(draft)
+        out("H Coen's face can't be picked", call("/api/agents/nova", {**nova, "avatar": "moods-wise"})[0])
         call("/api/settings/icon-pack", {"pack": "risograph"})
         out("H pick stays in its pack", json.loads(call("/api/agents")[1])["agents"][0]["avatar"])
         out("H export unknown", call("/api/agents/ghost/export", {})[:2])
@@ -1976,6 +1984,10 @@ try:
         # The third pack: every agent as the animal picked last, and its own icons for the built-in agents.
         out("V2 Voyages", (pack("voyages"), icons(), agents_now()["builtInAvatars"], len(agents_now()["avatars"])))
         out("V2 Voyages icons are there", all(call(f"/avatars/presets/{a}.png")[0] == 200 for a in [*agents_now()["avatars"], *agents_now()["builtInAvatars"].values()]))
+        # Moods: every agent gets the face that goes with its animal; a face picked there brings its animal along.
+        out("V2 Moods", (pack("moods"), icons(), agents_now()["builtInAvatars"], len(agents_now()["avatars"])))
+        out("V2 Moods icons are there", all(call(f"/avatars/presets/{a}.png")[0] == 200 for a in [*agents_now()["avatars"], *agents_now()["builtInAvatars"].values()]))
+        out("V2 a face picked in Moods", (save("ada", avatar="moods-puzzled"), icons()["ada"], pack("voyages")[0], icons()["ada"], pack("risograph")[0], icons()["ada"], pack("moods")[0], icons()["ada"]))
         out("V2 initial clears both", (save("bo", avatar=""), icons()["bo"], pack("risograph")[0], icons()["bo"]))
     finally:
         s.stop()
