@@ -1190,12 +1190,15 @@ const MODELS = { '': 'Account default', 'claude-sonnet-5': 'Sonnet 5', 'claude-o
 const RESERVED_KEYS = new Set(['coen', 'owner', 'room', 'custom']);
 const AGENT_NAME = /^[A-Za-z][A-Za-z0-9 -]{0,22}[A-Za-z0-9]$/;
 // Avatar presets for room-built agents, one file per animal in public/avatars/presets/, in packs. The Risograph pack is
-// lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png, from old engravings:
-// SOURCES.md there). The same animal has the same name in every pack.
+// lion.svg and so on; a later pack has its name in front and is a PNG: naturalist-lion.png, from old engravings, and
+// voyages-lion.png, the animals as Jules Verne machines (SOURCES.md there). The same animal has the same name in every
+// pack.
 const PRESETS = fs.readdirSync(path.join(__dirname, 'public', 'avatars', 'presets'))
   .filter((f) => /^([a-z]+\.svg|[a-z]+-[a-z]+\.png)$/.test(f)).map((f) => f.slice(0, -4)).sort();
 const avatarType = (id) => (id.includes('-') ? 'png' : 'svg');
 const packOf = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
+// What an exported AGENT.md calls an icon from each pack.
+const PACK_STYLES = { risograph: 'a risograph', naturalist: 'an engraving', voyages: 'a Jules Verne style' };
 const animalOf = (id) => id.split('-').pop();
 const inPack = (animal, pack) => (pack === 'risograph' ? animal : `${pack}-${animal}`);
 // Coen's animal. In the Risograph pack he has his own picture (public/avatars/coen.svg), in a later pack it's that
@@ -5122,7 +5125,7 @@ function agentMarkdown(a) {
     `description: ${yaml(a.does)}`,
     a.model ? `model: ${a.model}` : null,
     `tools: ${[...groupTools(a.tools)].filter((t) => t !== MCP_GROUP).join(', ')}`,
-    icon ? `avatar_note: "${icon[0].toUpperCase()}${icon.slice(1).replace('-', ' ')}, a${avatarType(icon) === 'svg' ? ' risograph' : 'n engraving'} preset from Exec Room"` : null,
+    icon ? `avatar_note: "${icon[0].toUpperCase()}${icon.slice(1).replace('-', ' ')}, ${PACK_STYLES[packOf(icon)] || 'an icon'} preset from Exec Room"` : null,
     icon ? `avatar_${avatarType(icon)}: avatar.${avatarType(icon)}` : null,
   ].filter(Boolean);
   return `---\n${front.join('\n')}\n---\n\nYou are ${a.name}. Your job: ${a.does}\n\n${a.instructions}\n`;

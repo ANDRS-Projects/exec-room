@@ -472,6 +472,8 @@ try:
         risograph = sorted(f[:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.endswith(".svg"))
         reserved = {"owl"}
         out("H both packs have the same animals", (risograph == [a for a in engravings if a not in reserved], len(risograph), len(engravings)))
+        voyages = sorted(f[8:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.startswith("voyages-"))
+        out("H Voyages has them too", (voyages == engravings, len(voyages)))
         out("H risograph is on at the start", (listing["pack"], [(p["id"], p["examples"]) for p in listing["packs"]], listing["builtInAvatars"]))
         nova = {"name": "Nova", "role": "advisor", "does": "reviews pricing pages.", "instructions": "## Rules\n- Cite the page.", "tools": ["files", "web_search"]}
         for label, body in [("reserved name", {**nova, "name": "Coen"}), ("bad tool", {**nova, "tools": ["Bash"]}),
@@ -507,6 +509,10 @@ try:
         exp = json.loads(call("/api/agents/nova/export", {})[1])
         out("H export engraving install", exp["install"].endswith("/public/avatars/presets/naturalist-stag.png' ~/.claude/agents/nova/avatar.png"))
         out("H export engraving AGENT.md", [l for l in open(draft).read().splitlines() if l.startswith("avatar")])
+        os.remove(draft)
+        call("/api/settings/icon-pack", {"pack": "voyages"})
+        exp = json.loads(call("/api/agents/nova/export", {})[1])
+        out("H export Voyages", (exp["install"].endswith("/public/avatars/presets/voyages-stag.png' ~/.claude/agents/nova/avatar.png"), [l for l in open(draft).read().splitlines() if l.startswith("avatar")]))
         os.remove(draft)
         call("/api/settings/icon-pack", {"pack": "risograph"})
         out("H pick stays in its pack", json.loads(call("/api/agents")[1])["agents"][0]["avatar"])
@@ -1967,6 +1973,9 @@ try:
         save("ada", avatar="raven"), save("bo", avatar="mouse")
         pack("naturalist")
         out("V2 after picks in Risograph", icons())
+        # The third pack: every agent as the animal picked last, and its own icons for the built-in agents.
+        out("V2 Voyages", (pack("voyages"), icons(), agents_now()["builtInAvatars"], len(agents_now()["avatars"])))
+        out("V2 Voyages icons are there", all(call(f"/avatars/presets/{a}.png")[0] == 200 for a in [*agents_now()["avatars"], *agents_now()["builtInAvatars"].values()]))
         out("V2 initial clears both", (save("bo", avatar=""), icons()["bo"], pack("risograph")[0], icons()["bo"]))
     finally:
         s.stop()

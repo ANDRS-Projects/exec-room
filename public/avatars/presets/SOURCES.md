@@ -1,8 +1,14 @@
-# Where the Naturalist icons come from
+# Where the icons come from
+
+- **Risograph** (`*.svg`): drawn for the room.
+- **Voyages** (`voyages-*.png`): drawn for the room, the same animals as machines in the spirit of Jules Verne's *Voyages
+  extraordinaires*. No old pictures were used.
+- **Naturalist** (`naturalist-*.png`): made from old pictures, listed below.
+
+## The Naturalist icons
 
 The `naturalist-*.png` icons are made from old printed animal pictures on Wikimedia Commons, each checked one by one on
-2026-12-30. Each was cropped, cut out of its background and printed again in the room's paper, ink and gold. The other
-presets (the Risograph set, `*.svg`) are drawn for the room.
+2026-12-30. Each was cropped, cut out of its background and printed again in the room's paper, ink and gold.
 
 | Icon | File on Wikimedia Commons | Year | Rights as listed there |
 |---|---|---|---|
@@ -37,4 +43,5 @@ the originals'.
 The whale is the one to know about when you share these icons: it is from 1927, by an artist who isn't named, and in
 Europe its rights could change if the artist is identified.
 
-The owl is Coen's own: it shows as his icon while the Naturalist pack is on and can't be picked for another agent.
+The owl is Coen's own: it shows as his icon while the Naturalist or the Voyages pack is on and can't be picked for
+another agent.
