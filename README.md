@@ -33,7 +33,7 @@ Each agent gets a name, a job description, instructions, the tools it may use an
 - **Attach a file to a message** — text, PDF or images; agents can read it for that turn only, then the room deletes it
 - **Claude plan or API key** — runs use your Claude plan by default; start the room with `npm run room:key` to pay with an Anthropic API key instead, with a spend cap per run and per day
 - **Local, with tight permissions** — binds to 127.0.0.1, read-only tools, writes only in `drafts/`, secret files blocked
-- **Two icon packs** — the same 23 animals drawn as a Risograph print or taken from old natural history engravings (Naturalist); choose one in Exec Room settings and every agent changes along, Coen included. Where each engraving comes from is listed in [SOURCES.md](public/avatars/presets/SOURCES.md)
+- **Three icon packs** — the same 23 animals drawn as a Risograph print, taken from old natural history engravings (Naturalist), or built as Jules Verne machines (Voyages); choose one in Exec Room settings and every agent changes along, Coen included. Where each engraving comes from is listed in [SOURCES.md](public/avatars/presets/SOURCES.md)
 - **Keyboard and screen reader** — everything is reachable with the keyboard, and a screen reader is told when a turn ends and when a proposal is waiting (see [Accessibility](#accessibility))
 
 
@@ -288,7 +288,7 @@ The room is built to be usable with a keyboard and a screen reader. It has not b
 npm test
 ```
 
-1025 checks run the server against fake `claude`, `gh` and Notion stand-ins in `tests/fakes/`, so they need no network, accounts or credits. Expected output: `ok: all 1009 checks match tests/expected.txt`.
+1054 checks run the server against fake `claude`, `gh` and Notion stand-ins in `tests/fakes/`, so they need no network, accounts or credits. Expected output: `ok: all 1054 checks match tests/expected.txt`.
 
 ## Security
 

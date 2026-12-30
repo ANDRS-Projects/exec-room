@@ -1452,7 +1452,7 @@ let builtInAvatars = {};
 const toolLabel = (key) => (toolGroups.find((g) => g.key === key) || { label: key }).label;
 const modelLabel = (id) => (models.find((m) => m.id === (id || '')) || { label: id }).label;
 
-// The Risograph pack is lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png).
+// The Risograph pack is lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png, voyages-lion.png).
 const presetSrc = (id) => `avatars/presets/${id}.${id.includes('-') ? 'png' : 'svg'}`;
 const presetSet = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);

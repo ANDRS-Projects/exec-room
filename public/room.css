@@ -613,11 +613,11 @@ body.chats-open .chats { display: flex; flex-direction: column; gap: 8px; min-he
 .mcp-switch:focus-visible { outline: 2px solid var(--coen); outline-offset: 2px; }
 #exec-settings .viewer-head h2 { font-family: inherit; }
 /* The icon pack for the whole Exec Room: one option per pack, with a few of its animals. */
-.icon-packs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.icon-packs { display: grid; gap: 8px; width: fit-content; max-width: 100%; margin: 10px 0 6px; } /* every box as wide as the widest */
 .icon-pack { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
 .icon-pack:has(input:checked) { border-color: var(--text); }
 .icon-pack:has(input:focus-visible) { outline: 2px solid var(--coen); outline-offset: 2px; }
-.icon-pack-name { font-size: 13px; font-weight: 600; }
+.icon-pack-name { flex: 1; font-size: 13px; font-weight: 600; }
 .icon-pack-faces { display: flex; gap: 4px; }
 .icon-pack-faces img { width: 36px; height: 36px; border-radius: 50%; }
 #exec-settings .mcp-head { margin-top: 18px; }

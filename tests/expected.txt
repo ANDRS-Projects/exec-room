@@ -164,7 +164,8 @@ H static preset: 200
 H every preset has its file: True
 H every engraving has a source, and no source without one: True
 H both packs have the same animals: (True, 23, 24)
-H risograph is on at the start: ('risograph', [('risograph', ['lion', 'penguin', 'raven', 'whale']), ('naturalist', ['naturalist-lion', 'naturalist-penguin', 'naturalist-raven', 'naturalist-whale'])], {})
+H Voyages has them too: (True, 24)
+H risograph is on at the start: ('risograph', [('risograph', ['lion', 'penguin', 'raven', 'whale']), ('naturalist', ['naturalist-lion', 'naturalist-penguin', 'naturalist-raven', 'naturalist-whale']), ('voyages', ['voyages-lion', 'voyages-penguin', 'voyages-raven', 'voyages-whale'])], {})
 H invalid reserved name: (400, '{"error":"\\"Coen\\" is already an agent in the room"}')
 H invalid bad tool: (400, '{"error":"\\"tools\\" must be a list from files, web_search, web_fetch, notion, m365, mcp, drafts"}')
 H invalid bad role: (400, '{"error":"\\"role\\" must be \\"advisor\\" or \\"maker\\""}')
@@ -187,6 +188,7 @@ H export AGENT.md: ['---', 'name: nova', 'alias: Nova', 'description: reviews pr
 H pick engraving: (200, 'naturalist-stag')
 H export engraving install: True
 H export engraving AGENT.md: ['avatar_note: "Naturalist stag, an engraving preset from Exec Room"', 'avatar_png: avatar.png']
+H export Voyages: (True, ['avatar_note: "Voyages stag, a Jules Verne style preset from Exec Room"', 'avatar_png: avatar.png'])
 H pick stays in its pack: lion
 H export unknown: (404, '{"error":"no such agent (only agents added in the room can be changed here)"}')
 H Coen's owl can't be picked: 400
@@ -618,7 +620,7 @@ L signatures file: (0, True, True)
 L signing line in the documents: (['- @your-username, YYYY-MM-DD: I have read the Contributor License Agreement (version 1) and I agree to it.'], {'CLA.md': 1, 'CLA-SIGNATURES.md': 1, 'CONTRIBUTING.md': 1})
 L agreement version and placeholders: ([('1', '7 October 2026')], ['1'], [])
 V2 before a choice: {'ada': 'lion', 'bo': 'turtle', 'cy': 'frog', 'di': '', 'ed': ''}
-V2 unknown pack: ((400, '{"error":"\\"pack\\" must be one of risograph, naturalist"}'), 400, 'risograph')
+V2 unknown pack: ((400, '{"error":"\\"pack\\" must be one of risograph, naturalist, voyages"}'), 400, 'risograph')
 V2 switch: (200, '{"pack":"naturalist"}')
 V2 same animal in the pack: {'ada': 'naturalist-lion', 'bo': 'naturalist-turtle', 'cy': 'naturalist-frog', 'di': '', 'ed': ''}
 V2 only the pack is offered: ['naturalist-bat', 'naturalist-bear', 'naturalist-beaver', 'naturalist-bee', 'naturalist-butterfly', 'naturalist-cat', 'naturalist-chameleon', 'naturalist-crab', 'naturalist-crane', 'naturalist-dolphin', 'naturalist-fox', 'naturalist-frog', 'naturalist-hedgehog', 'naturalist-lion', 'naturalist-mouse', 'naturalist-octopus', 'naturalist-penguin', 'naturalist-rabbit', 'naturalist-raven', 'naturalist-snail', 'naturalist-stag', 'naturalist-turtle', 'naturalist-whale']
@@ -630,6 +632,8 @@ V2 new agent gets a free one from the pack: naturalist-bat
 V2 kept after a restart: ('naturalist', 'naturalist-lion')
 V2 switching back restores: {'ada': 'lion', 'bo': 'turtle', 'cy': 'frog', 'di': '', 'ed': '', 'flo': 'bat'}
 V2 after picks in Risograph: {'ada': 'naturalist-raven', 'bo': 'naturalist-stag', 'cy': 'naturalist-frog', 'di': '', 'ed': '', 'flo': 'naturalist-bat'}
+V2 Voyages: ((200, '{"pack":"voyages"}'), {'ada': 'voyages-raven', 'bo': 'voyages-mouse', 'cy': 'voyages-frog', 'di': '', 'ed': '', 'flo': 'voyages-bat'}, {'coen': 'voyages-owl'}, 23)
+V2 Voyages icons are there: True
 V2 initial clears both: (200, '', 200, '')
 V2 a pack that isn't there falls back: risograph
 V2 no match keeps its own icon, also when saved: ('frog', 200, 'frog', False)
