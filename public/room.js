@@ -574,7 +574,8 @@ function addRecCard(rec) {
     const nameField = recField('Name', '');
     if (a.avatar) {
       const img = el('img', 'rec-avatar');
-      img.src = presetSrc(a.avatar);
+      img.dataset.preset = a.avatar;
+      img.src = presetSrc(inChosenPack(a.avatar));
       img.alt = '';
       img.width = 28;
       img.height = 28;
@@ -1444,23 +1445,53 @@ $('reset').addEventListener('click', newChat);
 let toolGroups = [];
 let models = [];
 let avatars = [];
+// The icon pack the whole Exec Room shows (Exec Room settings), every pack there is, and the built-in agents' icons in it.
+let iconPack = 'risograph';
+let iconPacks = [];
+let builtInAvatars = {};
 const toolLabel = (key) => (toolGroups.find((g) => g.key === key) || { label: key }).label;
 const modelLabel = (id) => (models.find((m) => m.id === (id || '')) || { label: id }).label;
 
-const presetSrc = (id) => `avatars/presets/${id}.svg`;
+// The Risograph pack is lion.svg and so on; a later pack has its name in front and is a PNG (naturalist-lion.png).
+const presetSrc = (id) => `avatars/presets/${id}.${id.includes('-') ? 'png' : 'svg'}`;
+const presetSet = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Built-in agents have their own SVG, room-built ones a preset; without one (or once removed) their initial.
+// The same animal in the chosen pack, for a proposed agent: that's how it will look once approved.
+const inChosenPack = (id) => avatars.find((a) => a.split('-').pop() === id.split('-').pop()) || id;
+
+// A built-in agent's own SVG, or its animal in a later pack.
+const builtInSrc = (key) => (builtInAvatars[key] ? presetSrc(builtInAvatars[key]) : `avatars/${key}.svg`);
+
+// Built-in agents have their own icon, room-built ones a preset; without one (or once removed) their initial.
 function avatarFor(who) {
   const preset = CUSTOM.has(who) && CUSTOM.get(who).avatar;
   if (!BUILT_IN.has(who) && !preset) {
     return el('span', `initial${MAKERS.has(who) ? ' maker' : ''}${toneOf(who)}`, nameOf(who).charAt(0).toUpperCase());
   }
   const img = el('img');
-  img.src = preset ? presetSrc(preset) : `avatars/${who}.svg`;
+  img.dataset.face = who;
+  img.src = preset ? presetSrc(preset) : builtInSrc(who);
   img.alt = '';
   img.width = 28;
   img.height = 28;
   return img;
+}
+
+// Every agent icon already on the page (header, chips, messages, proposals) in the chosen pack.
+function refreshFaces() {
+  $('coen-open').querySelector('img').src = builtInSrc('coen');
+  for (const chip of document.querySelectorAll('.chip[data-who]')) {
+    const img = chip.querySelector('img');
+    if (img) img.src = builtInSrc(chip.dataset.who);
+  }
+  for (const img of document.querySelectorAll('img[data-preset]')) img.src = presetSrc(inChosenPack(img.dataset.preset));
+  for (const img of document.querySelectorAll('img[data-face]')) {
+    const who = img.dataset.face;
+    const preset = CUSTOM.has(who) && CUSTOM.get(who).avatar;
+    if (preset) img.src = presetSrc(preset);
+    else if (BUILT_IN.has(who)) img.src = builtInSrc(who);
+  }
 }
 
 // After an agent changes: the server may also have added it to (or removed it from) rooms.
@@ -1477,6 +1508,9 @@ async function loadAgentList() {
     toolGroups = data.toolGroups;
     models = data.models;
     avatars = data.avatars || [];
+    iconPack = data.pack || 'risograph';
+    iconPacks = data.packs || [];
+    builtInAvatars = data.builtInAvatars || {};
     for (const key of CUSTOM.keys()) { MAKERS.delete(key); delete NAMES[key]; }
     CUSTOM.clear();
     for (const a of data.agents) {
@@ -1485,6 +1519,7 @@ async function loadAgentList() {
       if (a.role === 'maker') MAKERS.add(a.key);
     }
     renderCustomChips();
+    refreshFaces();
   } catch { /* the room works without them */ }
 }
 
@@ -1586,17 +1621,26 @@ let preselectedAvatar = null;
 function renderAvatarPicker(selected, usedBy = new Map()) {
   const grid = $('agent-avatars');
   grid.replaceChildren();
-  for (const id of [...avatars, '']) {
+  let set = '';
+  // Only the chosen pack's animals. An agent whose animal isn't in it keeps that one until another is picked, so it's
+  // offered too, under its own line.
+  const own = selected && !avatars.includes(selected) ? [selected] : [];
+  for (const id of [...avatars, ...own, '']) {
+    // A line with the pack's name before its first animal, and one before the initial, which is in no pack.
+    const here = own.includes(id) ? `Its icon now (${capital(presetSet(id))})` : id ? capital(presetSet(id)) : 'No animal';
+    if (here !== set) grid.appendChild(el('span', 'avatar-set', here));
+    set = here;
+    const name = id.replace('-', ' ');
     const users = usedBy.get(id);
     const label = el('label', `avatar-option${users ? ' in-use' : ''}`);
-    label.title = id ? `${id}${users ? ` · used by ${users.join(', ')}` : ''}` : 'Initial only';
+    label.title = id ? `${name}${users ? ` · used by ${users.join(', ')}` : ''}` : 'Initial only';
     const radio = el('input');
     radio.type = 'radio';
     radio.name = 'agent-avatar';
     radio.value = id;
     radio.checked = id === selected;
     const face = id ? el('img') : el('span', 'initial', ($('agent-name').value.trim() || '?').charAt(0).toUpperCase());
-    if (id) { face.src = presetSrc(id); face.alt = id; face.width = 44; face.height = 44; }
+    if (id) { face.src = presetSrc(id); face.alt = name; face.width = 44; face.height = 44; }
     label.append(radio, face);
     grid.appendChild(label);
   }
@@ -1609,7 +1653,7 @@ function renderAvatarPicker(selected, usedBy = new Map()) {
     const taken = el('span', 'avatar-option taken');
     taken.title = `Used by ${NAMES[key]}`;
     const face = el('img');
-    face.src = `avatars/${key}.svg`;
+    face.src = builtInSrc(key);
     face.alt = '';
     face.width = 44;
     face.height = 44;
@@ -2850,16 +2894,57 @@ spaceTabs.forEach((tab, i) => {
   });
 });
 
-// ---- Exec Room settings: for the whole Exec Room, not one room. For now its MCP servers: each with its state, a
-// switch that pauses or resumes it in every room, and a gear for what it's set up with. Servers are set up here (the
+// ---- Exec Room settings: for the whole Exec Room, not one room. Its MCP servers: each with its state, a
+// switch that pauses or resumes it in every room, and a gear for what it's set up with; and the icon pack. Servers are set up here (the
 // Popular grid, or a custom one by its address) or by hand in room.config.json; this page never takes a command or
 // a token.
 const execSettings = $('exec-settings');
 $('exec-settings-close').addEventListener('click', () => execSettings.close());
 
 async function openExecSettings() {
+  renderIconPacks();
   await renderMcpServers();
   execSettings.showModal();
+}
+
+// One option per icon pack, with a few of its animals. A choice is saved at once and every icon on the page follows.
+function renderIconPacks() {
+  $('icon-pack-status').textContent = '';
+  $('icon-packs').replaceChildren(...iconPacks.map((p) => {
+    const label = el('label', 'icon-pack');
+    const radio = el('input');
+    radio.type = 'radio';
+    radio.name = 'icon-pack';
+    radio.value = p.id;
+    radio.checked = p.id === iconPack;
+    radio.addEventListener('change', () => chooseIconPack(p.id));
+    const faces = el('span', 'icon-pack-faces');
+    for (const id of p.examples) {
+      const img = el('img');
+      img.src = presetSrc(id);
+      img.alt = '';
+      img.width = 36;
+      img.height = 36;
+      faces.append(img);
+    }
+    label.append(radio, el('span', 'icon-pack-name', capital(p.id)), faces);
+    return label;
+  }));
+}
+
+async function chooseIconPack(pack) {
+  const status = $('icon-pack-status');
+  status.classList.remove('form-error');
+  try {
+    await agentRequest('/api/settings/icon-pack', { pack });
+    await refreshAgents();
+    status.textContent = `${capital(pack)} is on, in every room.`;
+  } catch (err) {
+    status.classList.add('form-error');
+    status.textContent = `Couldn't switch: ${err.message}`;
+  }
+  // What the server has now, also after two quick clicks or a failed one.
+  for (const radio of $('icon-packs').querySelectorAll('input')) radio.checked = radio.value === iconPack;
 }
 
 async function renderMcpServers(focusId) {

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" width="120" height="120" role="img"><title>Stag</title>
+<defs>
+<pattern id="kdots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#1A1A1A"/></pattern>
+<pattern id="gdots" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#C9A227"/></pattern>
+<pattern id="grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1" cy="2" r="0.45" fill="#1A1A1A" opacity="0.35"/><circle cx="5" cy="5.5" r="0.4" fill="#1A1A1A" opacity="0.25"/><circle cx="4" cy="1" r="0.35" fill="#C9A227" opacity="0.5"/></pattern>
+</defs>
+<circle r="60" fill="#F2EBDD"/><circle r="60" fill="url(#grain)"/>
+<g transform="translate(3,2)" fill="none" stroke="#C9A227" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M8,-20 Q12,-30 22,-31 Q36,-32 37,-43 M17,-30 Q12,-38 16,-48 M28,-32 Q25,-39 28,-46"/><path d="M-8,-20 Q-12,-30 -22,-31 Q-36,-32 -37,-43 M-17,-30 Q-12,-38 -16,-48 M-28,-32 Q-25,-39 -28,-46"/></g>
+<g fill="none" stroke="#1A1A1A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M8,-20 Q12,-30 22,-31 Q36,-32 37,-43 M17,-30 Q12,-38 16,-48 M28,-32 Q25,-39 28,-46"/><path d="M-8,-20 Q-12,-30 -22,-31 Q-36,-32 -37,-43 M-17,-30 Q-12,-38 -16,-48 M-28,-32 Q-25,-39 -28,-46"/></g><g fill="none" stroke="#C9A227" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8,-20 Q12,-30 22,-31 Q36,-32 37,-43 M17,-30 Q12,-38 16,-48 M28,-32 Q25,-39 28,-46"/><path d="M-8,-20 Q-12,-30 -22,-31 Q-36,-32 -37,-43 M-17,-30 Q-12,-38 -16,-48 M-28,-32 Q-25,-39 -28,-46"/></g>
+<g transform="translate(3,2)" fill="#C9A227"><path d="M15,-10 Q30,-22 42,-12 Q34,4 17,0 Z"/><path d="M-15,-10 Q-30,-22 -42,-12 Q-34,4 -17,0 Z"/><path d="M-15,-14 Q0,-26 15,-14 Q20,2 12,18 Q10,38 0,42 Q-10,38 -12,18 Q-20,2 -15,-14 Z"/></g>
+<g fill="#C9A227" stroke="#1A1A1A" stroke-width="2.2" stroke-linejoin="round"><path d="M15,-10 Q30,-22 42,-12 Q34,4 17,0 Z"/><path d="M-15,-10 Q-30,-22 -42,-12 Q-34,4 -17,0 Z"/></g><path d="M20,-7 Q30,-15 37,-10 Q31,-1 20,-3 Z M-20,-7 Q-30,-15 -37,-10 Q-31,-1 -20,-3 Z" fill="url(#kdots)"/>
+<path d="M-15,-14 Q0,-26 15,-14 Q20,2 12,18 Q10,38 0,42 Q-10,38 -12,18 Q-20,2 -15,-14 Z" fill="#C9A227"/><path d="M-10,22 Q0,14 10,22 Q9,37 0,41 Q-9,37 -10,22 Z" fill="#F2EBDD"/><path d="M-6,-19 Q0,-22 6,-19 L2,8 L-2,8 Z" fill="url(#kdots)"/>
+<path d="M-15,-14 Q0,-26 15,-14 Q20,2 12,18 Q10,38 0,42 Q-10,38 -12,18 Q-20,2 -15,-14 Z" fill="none" stroke="#1A1A1A" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="-10" cy="-1" r="4.5" fill="#1A1A1A"/><circle cx="-8.7" cy="-2.3" r="1.5" fill="#F2EBDD"/><circle cx="10" cy="-1" r="4.5" fill="#1A1A1A"/><circle cx="11.3" cy="-2.3" r="1.5" fill="#F2EBDD"/><ellipse cy="27" rx="6" ry="4.4" fill="#1A1A1A"/><path d="M0,31 L0,34 M-5,35 Q0,38 5,35" fill="none" stroke="#1A1A1A" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle r="59" fill="none" stroke="#1A1A1A" stroke-width="2"/>
+</svg>

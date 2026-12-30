@@ -391,6 +391,10 @@
     <button type="button" class="ghost" id="exec-settings-close">Close</button>
   </div>
   <div class="viewer-body">
+    <div class="mcp-head"><h3 id="icon-pack-title">Agent icons</h3></div>
+    <p class="panel-note" id="icon-pack-note">Applies to every agent in every room. Each agent keeps its animal, drawn in the chosen style. Switching back brings the earlier icons back.</p>
+    <div class="icon-packs" id="icon-packs" role="radiogroup" aria-labelledby="icon-pack-title" aria-describedby="icon-pack-note"></div>
+    <p class="sec-note" id="icon-pack-status" role="status"></p>
     <div class="mcp-head"><h3 id="mcp-title">Connected MCP servers</h3><span class="count" id="mcp-count"></span></div>
     <p class="panel-note">Tools agents can use besides the claude.ai connectors, on your Claude plan and on an API key alike. Agents only read: they get the tools ticked for a server and nothing else of it, and can't write themselves; writing goes through your approval. Each room switches a server on in its own settings (Can use).</p>
     <div class="mcp-list" id="mcp-list" aria-labelledby="mcp-title"></div>

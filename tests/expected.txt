@@ -159,28 +159,37 @@ E page first blocks: ['heading_1', 'paragraph', 'bulleted_list_item', 'bulleted_
 E page inline: [('Intro with ', None, None), ('bold', {'bold': True}, None), (', ', None, None), ('code', {'code': True}, None), (' and a ', None, None), ('link', None, {'url': 'https://example.com'}), ('.', None, None)]
 E page appended: [('/blocks/p1/children', 26)]
 H empty list: ([], ['files', 'web_search', 'web_fetch', 'notion', 'm365', 'mcp', 'drafts'], ['', 'claude-sonnet-5', 'claude-opus-5-5', 'claude-haiku-4-5-20251001'])
-H avatar presets: ['bear', 'beaver', 'bee', 'butterfly', 'cat', 'chameleon', 'crab', 'dolphin', 'fox', 'frog', 'hedgehog', 'lion', 'mouse', 'octopus', 'penguin', 'rabbit', 'raven', 'snail', 'turtle', 'whale']
+H avatar presets: ['bat', 'bear', 'beaver', 'bee', 'butterfly', 'cat', 'chameleon', 'crab', 'crane', 'dolphin', 'fox', 'frog', 'hedgehog', 'lion', 'mouse', 'octopus', 'penguin', 'rabbit', 'raven', 'snail', 'stag', 'turtle', 'whale']
 H static preset: 200
+H every preset has its file: True
+H every engraving has a source, and no source without one: True
+H both packs have the same animals: (True, 23, 24)
+H risograph is on at the start: ('risograph', [('risograph', ['lion', 'penguin', 'raven', 'whale']), ('naturalist', ['naturalist-lion', 'naturalist-penguin', 'naturalist-raven', 'naturalist-whale'])], {})
 H invalid reserved name: (400, '{"error":"\\"Coen\\" is already an agent in the room"}')
 H invalid bad tool: (400, '{"error":"\\"tools\\" must be a list from files, web_search, web_fetch, notion, m365, mcp, drafts"}')
 H invalid bad role: (400, '{"error":"\\"role\\" must be \\"advisor\\" or \\"maker\\""}')
 H invalid no does: (400, '{"error":"\\"does\\" is missing"}')
 H invalid bad name: (400, '{"error":"the name can only have letters, digits, spaces and hyphens (2–24 characters, starting with a letter)"}')
 H invalid bad model: (400, '{"error":"\\"model\\" must be one of claude-sonnet-5, claude-opus-5-5, claude-haiku-4-5-20251001"}')
-H invalid bad avatar: (400, '{"error":"\\"avatar\\" must be one of bear, beaver, bee, butterfly, cat, chameleon, crab, dolphin, fox, frog, hedgehog, lion, mouse, octopus, penguin, rabbit, raven, snail, turtle, whale"}')
-H add advisor: (200, {'key': 'nova', 'name': 'Nova', 'role': 'advisor', 'does': 'reviews pricing pages.', 'instructions': '## Rules\n- Cite the page.', 'tools': ['files', 'web_search'], 'model': '', 'avatar': 'bear', 'tone': 1, 'createdBy': 'owner'})
+H invalid bad avatar: (400, '{"error":"\\"avatar\\" must be one of bat, bear, beaver, bee, butterfly, cat, chameleon, crab, crane, dolphin, fox, frog, hedgehog, lion, mouse, octopus, penguin, rabbit, raven, snail, stag, turtle, whale"}')
+H add advisor: (200, {'key': 'nova', 'name': 'Nova', 'role': 'advisor', 'does': 'reviews pricing pages.', 'instructions': '## Rules\n- Cite the page.', 'tools': ['files', 'web_search'], 'model': '', 'avatar': 'bat', 'tone': 1, 'createdBy': 'owner'})
 H duplicate: (400, '{"error":"there is already an agent called Nova"}')
 H maker gets drafts: (200, ['web_search', 'drafts'])
-H next free avatar: beaver
+H next free avatar: bear
 H next free tone: 2
 H rename keeps key: (200, 'nova', 'Nova Two')
-H edit keeps avatar: bear
+H edit keeps avatar: bat
 H edit keeps tone: 1
 H pick avatar: (200, 'lion')
 H export: (200, '-nova-AGENT.md', 'agents/nova', False)
 H export install: (True, True)
 H export AGENT.md: ['---', 'name: nova', 'alias: Nova', 'description: reviews pricing pages.', 'tools: Read, Grep, Glob, WebSearch', 'avatar_note: "Lion, a risograph preset from Exec Room"', 'avatar_svg: avatar.svg', '---', '', 'You are Nova. Your job: reviews pricing pages.', '', '## Rules', '- Cite the page.']
+H pick engraving: (200, 'naturalist-stag')
+H export engraving install: True
+H export engraving AGENT.md: ['avatar_note: "Naturalist stag, an engraving preset from Exec Room"', 'avatar_png: avatar.png']
+H pick stays in its pack: lion
 H export unknown: (404, '{"error":"no such agent (only agents added in the room can be changed here)"}')
+H Coen's owl can't be picked: 400
 H edit built-in: (404, '{"error":"no such agent (only agents added in the room can be changed here)"}')
 H remove unknown: (404, '{"error":"no such agent (only agents added in the room can be changed here)"}')
 H consult room advisor: [('consult', 'nova'), ('consult_done', 'nova')]
@@ -190,7 +199,7 @@ H create_agent fields: ['avatar', 'does', 'instructions', 'key', 'model', 'name'
 H coen knows: ['chief-operating-officer', 'room-nova']
 H advisor definition: (['Read', 'Grep', 'Glob', 'WebSearch'], 'You are Nova, an agent the owner added to this Exec Room. Your job: reviews pricing pages.')
 H room note: (True, True, True)
-H room note, free avatars: ('"bear", "bee", "butterfly", "cat", "chameleon", "crab", "dolphin", "fox", "frog", "hedgehog", "mouse", "octopus", "penguin", "rabbit", "raven", "snail", "turtle", "whale"', True)
+H room note, free avatars: ('"bat", "beaver", "bee", "butterfly", "cat", "chameleon", "crab", "crane", "dolphin", "fox", "frog", "hedgehog", "mouse", "octopus", "penguin", "rabbit", "raven", "snail", "stag", "turtle", "whale"', True)
 H approve create_agent: (200, [('decision', None, None, None), ('rec_result', 'done', {'key': 'echo', 'name': 'Echo', 'role': 'advisor', 'avatar': 'whale'}, None)])
 H echo added: [('advisor', ['web_search', 'notion'], 'claude-sonnet-5', 'whale', 'coen')]
 H approve room maker: (200, ['decision'])
@@ -608,6 +617,22 @@ L a bot edits the signatures file: FAIL: This line added to CLA-SIGNATURES.md is
 L signatures file: (0, True, True)
 L signing line in the documents: (['- @your-username, YYYY-MM-DD: I have read the Contributor License Agreement (version 1) and I agree to it.'], {'CLA.md': 1, 'CLA-SIGNATURES.md': 1, 'CONTRIBUTING.md': 1})
 L agreement version and placeholders: ([('1', '7 October 2026')], ['1'], [])
+V2 before a choice: {'ada': 'lion', 'bo': 'turtle', 'cy': 'frog', 'di': '', 'ed': ''}
+V2 unknown pack: ((400, '{"error":"\\"pack\\" must be one of risograph, naturalist"}'), 400, 'risograph')
+V2 switch: (200, '{"pack":"naturalist"}')
+V2 same animal in the pack: {'ada': 'naturalist-lion', 'bo': 'naturalist-turtle', 'cy': 'naturalist-frog', 'di': '', 'ed': ''}
+V2 only the pack is offered: ['naturalist-bat', 'naturalist-bear', 'naturalist-beaver', 'naturalist-bee', 'naturalist-butterfly', 'naturalist-cat', 'naturalist-chameleon', 'naturalist-crab', 'naturalist-crane', 'naturalist-dolphin', 'naturalist-fox', 'naturalist-frog', 'naturalist-hedgehog', 'naturalist-lion', 'naturalist-mouse', 'naturalist-octopus', 'naturalist-penguin', 'naturalist-rabbit', 'naturalist-raven', 'naturalist-snail', 'naturalist-stag', 'naturalist-turtle', 'naturalist-whale']
+V2 built-in agents: {'coen': 'naturalist-owl'}
+V2 built-in icons are there: True
+V2 nothing stored changed: True
+V2 save as shown, pick another: (200, 200, {'ada': 'naturalist-lion', 'bo': 'naturalist-stag', 'cy': 'naturalist-frog', 'di': '', 'ed': ''})
+V2 new agent gets a free one from the pack: naturalist-bat
+V2 kept after a restart: ('naturalist', 'naturalist-lion')
+V2 switching back restores: {'ada': 'lion', 'bo': 'turtle', 'cy': 'frog', 'di': '', 'ed': '', 'flo': 'bat'}
+V2 after picks in Risograph: {'ada': 'naturalist-raven', 'bo': 'naturalist-stag', 'cy': 'naturalist-frog', 'di': '', 'ed': '', 'flo': 'naturalist-bat'}
+V2 initial clears both: (200, '', 200, '')
+V2 a pack that isn't there falls back: risograph
+V2 no match keeps its own icon, also when saved: ('frog', 200, 'frog', False)
 J old records, folded per proposal: [('rec-mail-back', 'email_draft', 'revised', 'the owner', 'revised', '10:20'), ('rec-mail-no', 'email_draft', 'dismissed', 'the owner', 'dismissed', '10:18'), ('rec-plain', 'dispatch', 'dismissed', 'the owner', 'dismissed', '10:16'), ('rec-mail', 'email_draft', 'approved', 'the owner', 'approved', '10:12'), ('rec-drafts', 'dispatch', 'approved', 'the owner', 'done', '10:08'), ('rec-note', 'dispatch', 'revised', 'the owner', 'revised', '10:05'), ('rec-issue', 'github_issue', 'approved', 'the owner', 'done', '10:02')]
 J old records, owner and total: ('the owner', 7)
 J link to the issue: ['https://github.com/Example-Org/demo-app/issues/7']

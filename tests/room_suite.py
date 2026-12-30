@@ -463,6 +463,16 @@ try:
         out("H empty list", (listing["agents"], [g["key"] for g in listing["toolGroups"]], [m["id"] for m in listing["models"]]))
         out("H avatar presets", listing["avatars"])
         out("H static preset", call("/avatars/presets/lion.svg")[0])
+        # The page and the server each work out a preset's file from its id: every one offered has to be there.
+        out("H every preset has its file", all(call(f"/avatars/presets/{a}.{'png' if '-' in a else 'svg'}")[0] == 200 for a in listing["avatars"]))
+        sources = open(os.path.join(opts.root, "public", "avatars", "presets", "SOURCES.md")).read()
+        engravings = sorted(f[11:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.startswith("naturalist-"))
+        out("H every engraving has a source, and no source without one", re.findall(r"^\| ([a-z]+) \| ", sources, re.M) == engravings)
+        # Every animal is in both packs (the owl is Coen's own, public/avatars/coen.svg), so an agent always switches along.
+        risograph = sorted(f[:-4] for f in os.listdir(os.path.join(opts.root, "public", "avatars", "presets")) if f.endswith(".svg"))
+        reserved = {"owl"}
+        out("H both packs have the same animals", (risograph == [a for a in engravings if a not in reserved], len(risograph), len(engravings)))
+        out("H risograph is on at the start", (listing["pack"], [(p["id"], p["examples"]) for p in listing["packs"]], listing["builtInAvatars"]))
         nova = {"name": "Nova", "role": "advisor", "does": "reviews pricing pages.", "instructions": "## Rules\n- Cite the page.", "tools": ["files", "web_search"]}
         for label, body in [("reserved name", {**nova, "name": "Coen"}), ("bad tool", {**nova, "tools": ["Bash"]}),
                             ("bad role", {**nova, "role": "boss"}), ("no does", {**nova, "does": " "}),
@@ -490,7 +500,18 @@ try:
         out("H export install", (exp["install"].startswith("mkdir -p ~/.claude/agents/nova && cp "), exp["install"].endswith("/public/avatars/presets/lion.svg' ~/.claude/agents/nova/avatar.svg")))
         out("H export AGENT.md", open(draft).read().splitlines())
         os.remove(draft)
+        # An engraving is a PNG, so its export copies and names a PNG. It's the icon shown in the chosen pack that goes along.
+        call("/api/settings/icon-pack", {"pack": "naturalist"})
+        code, body, _ = call("/api/agents/nova", {**nova, "avatar": "naturalist-stag"})
+        out("H pick engraving", (code, json.loads(body)["agent"]["avatar"]))
+        exp = json.loads(call("/api/agents/nova/export", {})[1])
+        out("H export engraving install", exp["install"].endswith("/public/avatars/presets/naturalist-stag.png' ~/.claude/agents/nova/avatar.png"))
+        out("H export engraving AGENT.md", [l for l in open(draft).read().splitlines() if l.startswith("avatar")])
+        os.remove(draft)
+        call("/api/settings/icon-pack", {"pack": "risograph"})
+        out("H pick stays in its pack", json.loads(call("/api/agents")[1])["agents"][0]["avatar"])
         out("H export unknown", call("/api/agents/ghost/export", {})[:2])
+        out("H Coen's owl can't be picked", call("/api/agents/nova", {**nova, "avatar": "naturalist-owl"})[0])
         out("H edit built-in", call("/api/agents/coen", nova)[:2])
         out("H remove unknown", call("/api/agents/ghost/remove", {})[:2])
 
@@ -1910,6 +1931,72 @@ try:
     out("L agreement version and placeholders", (re.findall(r"^Version (\d+), (.*)$", docs["CLA.md"], re.M), re.findall(r"const VERSION = (\d+);", cla_yml),
                                                  re.findall(r"\[[a-z][a-zA-Z ]*\](?!\()", docs["CLA.md"])))
 
+    # V2: the icon pack. The data folder holds agents saved before packs (only "avatar"), one with an icon that's gone.
+    data = os.path.join(TMP, "data-packs")
+    os.makedirs(data)
+    old_agents = {k: {"key": k, "name": k.capitalize(), "role": "advisor", "does": "x", "instructions": "x", "tools": ["files"], "model": "", "avatar": a, "tone": t}
+                  for t, (k, a) in enumerate([("ada", "lion"), ("bo", "turtle"), ("cy", "frog"), ("di", ""), ("ed", "naturalist-beetle")], 1)}
+    with open(os.path.join(data, "agents.json"), "w") as f:
+        json.dump(old_agents, f)
+    agents_now = lambda: json.loads(call("/api/agents")[1])
+    icons = lambda: {a["key"]: a["avatar"] for a in agents_now()["agents"]}
+    save = lambda key, **more: call(f"/api/agents/{key}", {**{k: v for k, v in old_agents[key].items() if k not in ("key", "avatar", "tone")}, **more})[0]
+    pack = lambda name: call("/api/settings/icon-pack", {"pack": name})[:2]
+    s = Server("workspaces", fresh=True, data_name="data-packs")
+    try:
+        out("V2 before a choice", icons())
+        out("V2 unknown pack", (pack("../x"), call("/api/settings/icon-pack", {})[0], agents_now()["pack"]))
+        out("V2 switch", pack("naturalist"))
+        listing = agents_now()
+        out("V2 same animal in the pack", icons())
+        out("V2 only the pack is offered", listing["avatars"])
+        out("V2 built-in agents", listing["builtInAvatars"])
+        out("V2 built-in icons are there", all(call(f"/avatars/presets/{a}.png")[0] == 200 for a in listing["builtInAvatars"].values()))
+        out("V2 nothing stored changed", {k: v["avatar"] for k, v in json.load(open(os.path.join(data, "agents.json"))).items()} == {k: v["avatar"] for k, v in old_agents.items()})
+        # Saving without touching the icon stores no pick, a real pick counts for this pack only.
+        out("V2 save as shown, pick another", (save("ada", avatar="naturalist-lion"), save("bo", avatar="naturalist-stag"), icons()))
+        out("V2 new agent gets a free one from the pack", json.loads(call("/api/agents", {"name": "Flo", "role": "advisor", "does": "x", "instructions": "x", "tools": ["files"]})[1])["agent"]["avatar"])
+    finally:
+        s.stop()
+    s = Server("workspaces", fresh=True, data_name="data-packs")
+    try:
+        out("V2 kept after a restart", (agents_now()["pack"], icons()["ada"]))
+        pack("risograph")
+        out("V2 switching back restores", icons())
+        # A pick here moves the other pack along, unless that one has a pick of its own.
+        save("ada", avatar="raven"), save("bo", avatar="mouse")
+        pack("naturalist")
+        out("V2 after picks in Risograph", icons())
+        out("V2 initial clears both", (save("bo", avatar=""), icons()["bo"], pack("risograph")[0], icons()["bo"]))
+    finally:
+        s.stop()
+    with open(os.path.join(data, "settings.json"), "w") as f:
+        f.write('{"iconPack": "gone"}')
+    s = Server("workspaces", fresh=True, data_name="data-packs")
+    try:
+        out("V2 a pack that isn't there falls back", agents_now()["pack"])
+    finally:
+        s.stop()
+    # A pack that lacks an animal (a copy of the room without the Naturalist frog): the agent keeps its own icon.
+    root, copy = opts.root, os.path.join(TMP, "room-no-frog")
+    os.makedirs(copy)
+    for name in os.listdir(root):
+        if name.endswith((".js", ".json")):
+            shutil.copy(os.path.join(root, name), copy)
+    shutil.copytree(os.path.join(root, "public"), os.path.join(copy, "public"))
+    shutil.copytree(os.path.join(root, "agents"), os.path.join(copy, "agents"))
+    os.symlink(os.path.realpath(os.path.join(root, "node_modules")), os.path.join(copy, "node_modules"))
+    os.remove(os.path.join(copy, "public", "avatars", "presets", "naturalist-frog.png"))
+    opts.root = copy
+    try:
+        s = Server("workspaces", fresh=True, data_name="data-packs")
+        try:
+            pack("naturalist")
+            out("V2 no match keeps its own icon, also when saved", (icons()["cy"], save("cy", avatar="frog"), icons()["cy"], "naturalist-frog" in agents_now()["avatars"]))
+        finally:
+            s.stop()
+    finally:
+        opts.root = root
     # J: who decided (the actor on a proposal, on its log lines and on the decision event) and a room's Decisions list,
     # folded from the job log. The data folder starts with records saved before the actor existed (the old shape), a
     # chat whose room was deleted, a proposal nobody decided on, and a broken line in the log.
