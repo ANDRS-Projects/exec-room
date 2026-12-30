@@ -1192,20 +1192,32 @@ const AGENT_NAME = /^[A-Za-z][A-Za-z0-9 -]{0,22}[A-Za-z0-9]$/;
 // Avatar presets for room-built agents, one file per animal in public/avatars/presets/, in packs. The Risograph pack is
 // lion.svg and so on; a later pack has its name in front and is a PNG: naturalist-lion.png, from old engravings, and
 // voyages-lion.png, the animals as Jules Verne machines (SOURCES.md there). The same animal has the same name in every
-// pack.
+// pack, except in Moods (moods-proud.png): faces, each the partner of one animal.
 const PRESETS = fs.readdirSync(path.join(__dirname, 'public', 'avatars', 'presets'))
   .filter((f) => /^([a-z]+\.svg|[a-z]+-[a-z]+\.png)$/.test(f)).map((f) => f.slice(0, -4)).sort();
 const avatarType = (id) => (id.includes('-') ? 'png' : 'svg');
 const packOf = (id) => (id.includes('-') ? id.split('-')[0] : 'risograph');
 // What an exported AGENT.md calls an icon from each pack.
-const PACK_STYLES = { risograph: 'a risograph', naturalist: 'an engraving', voyages: 'a Jules Verne style' };
-const animalOf = (id) => id.split('-').pop();
-const inPack = (animal, pack) => (pack === 'risograph' ? animal : `${pack}-${animal}`);
+const PACK_STYLES = { risograph: 'a risograph', naturalist: 'an engraving', voyages: 'a Jules Verne style', moods: 'a character' };
+// Which animal each mood goes with, so an agent switches along to Moods and back. The page gets the same list.
+const MOODS = {
+  amused: 'penguin', attentive: 'octopus', bold: 'whale', calm: 'turtle', cheerful: 'bee', confident: 'stag',
+  curious: 'cat', delighted: 'dolphin', determined: 'beaver', dreamy: 'butterfly', focused: 'fox', hopeful: 'hedgehog',
+  mischievous: 'raven', patient: 'snail', playful: 'chameleon', proud: 'lion', puzzled: 'rabbit', relaxed: 'bear',
+  sceptical: 'crab', shy: 'mouse', sleepy: 'bat', surprised: 'frog', thoughtful: 'crane', wise: 'owl',
+};
+const MOOD_OF = Object.fromEntries(Object.entries(MOODS).map(([mood, animal]) => [animal, mood]));
+const animalOf = (id) => {
+  const name = id.split('-').pop();
+  return (packOf(id) === 'moods' && MOODS[name]) || name;
+};
+const inPack = (animal, pack) => (pack === 'risograph' ? animal : `${pack}-${(pack === 'moods' && MOOD_OF[animal]) || animal}`);
 // Coen's animal. In the Risograph pack he has his own picture (public/avatars/coen.svg), in a later pack it's that
 // pack's preset; either way it's his alone, so no room-built agent can pick it.
 const BUILT_IN_ANIMALS = { coen: 'owl' };
 const AVATARS = PRESETS.filter((id) => !Object.values(BUILT_IN_ANIMALS).includes(animalOf(id)));
-const PACKS = [...new Set(['risograph', ...PRESETS.map(packOf)])];
+// In the order of PACK_STYLES; a pack that isn't in it comes last.
+const PACKS = [...new Set([...Object.keys(PACK_STYLES), ...PRESETS.map(packOf)])].filter((pack) => pack === 'risograph' || PRESETS.some((id) => packOf(id) === pack));
 // Which pack the whole Exec Room shows, chosen in the Exec Room settings. No file yet, or one that can't be read or
 // names a pack that isn't there: Risograph.
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
@@ -1351,7 +1363,7 @@ ${briefNote(space) ? `${briefNote(space)}\n\n` : ''}${handOver}${proposalRules(s
 
 the owner added these advisors to the room; consult them through the Agent tool like the other execs: ${advisors.map((a) => `${a.name} (subagent_type "${customAgentName(a.key)}"), ${a.does}`).join('; ')}.` : ''}
 
-When the owner asks for a new agent in the room, design it and propose it: {"action": "create_agent", "summary": "one line", "name": "a short first name (letters, digits, spaces)", "role": "advisor" (you consult it for advice) or "maker" (it does a job after the owner approves a dispatch and writes into drafts/), "does": "one line: what it's for", "instructions": "markdown: its job, the steps or script it follows, its rules, its output format", "tools": a list from ${Object.entries(TOOL_GROUPS).map(([k, g]) => `"${k}" (${g.label})`).join(', ')}, optional "model": one of ${Object.keys(MODELS).filter(Boolean).map((m) => `"${m}"`).join(', ')}, optional "avatar": an animal that fits its job, one of ${packAvatars().map((a) => `"${a}"`).join(', ')}${freeAvatars().length ? ` (prefer one no other agent has yet: ${freeAvatars().map((a) => `"${a}"`).join(', ')})` : ''}, or "" to show its initial}. When the owner names an avatar or a model in the request, use exactly that one. Give it only the tools its job needs; makers always get drafts. Nothing else about the room changes: it gets no other tools and no other actions.`;
+When the owner asks for a new agent in the room, design it and propose it: {"action": "create_agent", "summary": "one line", "name": "a short first name (letters, digits, spaces)", "role": "advisor" (you consult it for advice) or "maker" (it does a job after the owner approves a dispatch and writes into drafts/), "does": "one line: what it's for", "instructions": "markdown: its job, the steps or script it follows, its rules, its output format", "tools": a list from ${Object.entries(TOOL_GROUPS).map(([k, g]) => `"${k}" (${g.label})`).join(', ')}, optional "model": one of ${Object.keys(MODELS).filter(Boolean).map((m) => `"${m}"`).join(', ')}, optional "avatar": ${iconPack === 'moods' ? 'a mood' : 'an animal'} that fits its job, one of ${packAvatars().map((a) => `"${a}"`).join(', ')}${freeAvatars().length ? ` (prefer one no other agent has yet: ${freeAvatars().map((a) => `"${a}"`).join(', ')})` : ''}, or "" to show its initial}. When the owner names an avatar or a model in the request, use exactly that one. Give it only the tools its job needs; makers always get drafts. Nothing else about the room changes: it gets no other tools and no other actions.`;
 }
 const MAKER_NOTE = `You were dispatched from the owner's Exec Room: Coen (COO) proposed this job and the owner approved it. Save your output as a markdown file in drafts/, named YYYY-MM-DD-<your-first-name>-<short-topic>.md, and end with one short line saying what you saved. Everything else is read-only. Your own instructions may include steps that need tools you don’t have in this room (logging, posting, sending, scheduling). Skip them and mention this skip: once you’re done, the room takes your draft from there, and Coen proposes what the room can do with it for the room's owner to approve. Do not prefix your messages with your name. Follow your own format and style rules: the brief tells you what to make, not how, unless it says the owner asked for a specific format.`;
 
@@ -5068,6 +5080,7 @@ app.get('/api/agents', (req, res) => {
     // The built-in agents' icons in a pack that has its own; in the Risograph pack they're public/avatars/<key>.svg.
     builtInAvatars: iconPack === 'risograph' ? {} : Object.fromEntries(Object.entries(BUILT_IN_ANIMALS).map(([key, animal]) => [key, inPack(animal, iconPack)]).filter(([, id]) => PRESETS.includes(id))),
     pack: iconPack,
+    moods: MOODS,
     // With a few of each pack's animals to show next to its name.
     packs: PACKS.map((id) => ({ id, examples: AVATARS.filter((a) => packOf(a) === id && ['lion', 'penguin', 'raven', 'whale'].includes(animalOf(a))) })),
   });
