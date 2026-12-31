@@ -35,6 +35,44 @@ A tool step, old and odd shapes: ['Working… · 1 tool call | 1 tool call', 'Wo
 A tool step, long detail is cut: [[95, 80], [95, 80], [95, 80]]
 A started on: ['Thinking…', 'Thinking…', 'Writing a file…', 'Reading a file…', 'Asking another agent…', 'Searching Notion…', 'Bash…']
 A started on, a consulted agent: ['Working on it…', 'Working on it…']
+A static /agent-state.js: 200
+A page loads agent-state.js before room.js: True
+A agent state, an empty chat: {}
+A agent state, Coen starts: {'coen': 'working'}
+A agent state, one works, one is done: {'ada': 'working', 'ben': 'done', 'coen': 'working'}
+A agent state, called in twice, still working on one: {'ada': 'working', 'coen': 'working'}
+A agent state, the turn is over: {'ada': 'done', 'ben': 'problem', 'coen': 'done'}
+A agent state, stopped on purpose: {}
+A agent state, an error: {'ada': 'problem', 'coen': 'problem'}
+A agent state, the server stopped: {'ada': 'problem', 'coen': 'problem'}
+A agent state, a proposal waits: {'ada': 'done', 'coen': 'needs'}
+A agent state, a focus agent leads: Coen hands over: {'coen': 'working'}
+A agent state, a focus agent leads: it answers, Coen rests: {'fay': 'working', 'ada': 'done'}
+A agent state, a focus agent leads: Coen goes on after it: {'fay': 'done', 'coen': 'working'}
+A agent state, a focus agent leads: the tick is its own: {'fay': 'done'}
+A agent state, a focus agent leads: its proposal waits: {'fay': 'needs'}
+A agent state, a new message while it waits: {'coen': 'working'}
+A agent state, a maker at work is not Coen: {'mak': 'working'}
+A agent state, a maker at work, another proposal waits: {'mak': 'working', 'coen': 'needs'}
+A agent state, an old chat opened again: no ticks: {}
+A agent state, an old chat opened again: what waits and what failed: {'ada': 'problem', 'coen': 'needs'}
+A agent state, a turn nobody follows is not work: {}
+A agent state, one card: ['working', '', 'done', 'done', 'problem', 'problem', 'problem', 'problem', '', '']
+A agent state, in words: ['Ada, reviews, working', 'Ada, reviews, needs you', 'Ada, reviews, done', 'Ada, reviews, problem', 'Ada, reviews', 'Ada, reviews']
+A spotlight, nothing to show: [None]
+A spotlight, Coen, then who he calls in once Coen had his 3 seconds: ['coen', 'coen until 3000', 'ada']
+A spotlight, the one called in last: ['ben']
+A spotlight, a quick agent stays 3 seconds: ['ada', 'ada until 3000', 'coen']
+A spotlight, called in again: the last one in: ['ada']
+A spotlight, a proposal waits until nobody works: ['mak', 'coen']
+A spotlight, a problem comes before work, a proposal before a problem: ['ada', 'coen']
+A spotlight, a new message clears a problem: ['ada', 'coen']
+A spotlight, the last to finish stays 5 seconds, then rest: ['coen', 'coen until 11000', 'coen until 11000', None, None]
+A spotlight, a focus agent finishes, Coen only passed it on: ['fay', 'fay until 9000', None]
+A spotlight, Stop: rest at once: ['ada', None]
+A spotlight, an old chat: no 5 seconds for what ended long ago: [None]
+A spotlight, without a turn's details: [None]
+A spotlight, what it says: ['Reading room.js…', 'Working on it…', 'Waiting for your decision: Launch post', '2 proposals wait for your decision', 'Waiting for your decision', 'Something went wrong.', 'Replied.', 'Finished.', '']
 A static /announce.js: 200
 A page loads announce.js before room.js: True
 A page has one live region, always there: (1, True)
