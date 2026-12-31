@@ -78,10 +78,13 @@ function updateProposalHint(b) {
   proposalHint.textContent = n > 1 ? `${b.owner} is preparing ${n} proposals…` : `${b.owner} is preparing a proposal…`;
   if (thread.lastChild !== proposalHint) appendToThread(proposalHint);
   coenStatus.textContent = 'preparing a proposal…';
+  proposalHint.dataset.owner = b.owner;
+  markAgents();
 }
 
 function clearProposalHint() {
   proposalHint.remove();
+  markAgents();
   coenStatus.textContent = 'thinking…';
 }
 
@@ -140,12 +143,14 @@ function addTool(holder, name, detail) {
   holder.tools.last = { name, detail };
   holder.tools.details.querySelector('summary').textContent = ToolStep.summary(holder.tools.count, ToolStep.doing(name, detail));
   liveTools.add(holder.tools);
+  markAgents();
   holder.tools.details.querySelector('ol').appendChild(el('li', null, name + (detail ? ' · ' + detail : '')));
 }
 
 // The step is over (the agent wrote, moved on or finished): the line now says what was done.
 function settleTools(tools) {
   if (!tools || !liveTools.delete(tools)) return;
+  markAgents();
   tools.details.querySelector('summary').textContent = ToolStep.trail(tools.count, ToolStep.done(tools.last.name, tools.last.detail));
 }
 
@@ -171,6 +176,7 @@ function showActivity(ev) {
     if (card) card.el.appendChild(line); else appendToThread(line);
   }
   line.textContent = ToolStep.activity(ev.name, ev.inferred);
+  markAgents();
 }
 
 function clearActivity(key) {
@@ -178,6 +184,7 @@ function clearActivity(key) {
   if (!line) return;
   line.remove();
   activityLines.delete(key);
+  markAgents();
 }
 
 function clearAllActivity() {
@@ -285,6 +292,153 @@ let turn = null;          // { n, marker, slot, group, cards: Map(cid → card) 
 let coenMsg = null;       // current Coen message holder { el, bubble, tools }
 let turnCount = 0;
 const groups = [];        // every turn's group, oldest first, for re-placing on resize
+// Counts the owner's own messages: a proposal asks for their attention until the next one. Approving a proposal starts
+// a maker's turn, which is not a message, so another proposal beside it keeps asking.
+let round = 0;
+
+// ---- The ring and the mark on an agent's icon: what it is doing now (see agent-state.js). On Coen's icon and a focus
+// agent's in the header, in the agent list and on the cards. Drawn once per batch of events, so a long chat loads fast.
+let markPending = false;
+function markAgents() {
+  if (markPending) return;
+  markPending = true;
+  queueMicrotask(() => { markPending = false; drawStates(); });
+}
+
+function setState(node, state) {
+  if (state) node.dataset.state = state;
+  else delete node.dataset.state;
+}
+
+const plainLabels = new WeakMap(); // a button in the header or the list → its title and label without a state
+function labelState(node, state) {
+  setState(node, state);
+  if (!plainLabels.has(node)) plainLabels.set(node, { title: node.title, label: node.getAttribute('aria-label') });
+  const plain = plainLabels.get(node);
+  node.title = AgentState.label(plain.title, state, ' · ');
+  if (plain.label) node.setAttribute('aria-label', AgentState.label(plain.label, state));
+}
+
+function markCards(live) {
+  if (turn) for (const c of turn.cards.values()) setState(c.pill.parentNode, AgentState.card(c.status, live));
+}
+
+function drawStates() {
+  const live = Boolean(turn) && !turn.ended && following > 0;
+  markCards(live);
+  const states = AgentState.of(turn && { live, seen: turn.seen, status: turn.status, dispatch: turn.dispatch, lead: turn.lead, cards: [...turn.cards.values()] },
+    [...recCards.values()].filter((e) => e.state === 'pending' && e.round === round).map((e) => e.rec.by || 'coen'));
+  labelState($('coen-open'), states.coen);
+  for (const chip of document.querySelectorAll('.chip[data-who], .chip.custom')) labelState(chip, states[chip.dataset.who || chip.dataset.key]);
+  const lead = $('head-avatars').querySelector('.focus-lead');
+  if (lead) labelState(lead, states[space && space.focus]);
+  drawSpot(states);
+}
+
+// ---- The spotlight: while somebody works, or something waits for the owner, the bar shows that agent large with what
+// it is doing, and the others small beside it. Who gets it, and for how long, is decided in agent-state.js.
+let spot = null;
+let spotTimer = 0;
+const othersShown = () => (window.innerWidth <= 560 ? 2 : 4);
+
+const waitingFrom = (who) => [...recCards.values()].filter((e) => e.state === 'pending' && e.round === round && (e.rec.by || 'coen') === who);
+const lastCard = (who) => (turn ? [...turn.cards.values()].reverse().find((c) => c.who === who) : null);
+
+// The words the agent's own line in the chat has now, so the two never disagree.
+function stepOf(who) {
+  const holder = who === 'coen' ? coenMsg : [...(turn ? turn.cards.values() : [])].reverse().find((c) => c.who === who && c.status === 'working');
+  if (proposalHint.isConnected && proposalHint.dataset.owner === nameOf(who)) return 'Preparing a proposal…';
+  const line = activityLines.get(who === 'coen' ? 'coen' : holder && holder.cid);
+  if (line) return line.textContent;
+  const tools = holder && holder.tools;
+  if (tools && liveTools.has(tools)) return `${ToolStep.doing(tools.last.name, tools.last.detail)}…`;
+  return who === 'coen' ? 'Thinking…' : '';
+}
+
+// The icon with its ring, in a wrapper that carries the colour and the state.
+function spotIcon(who) {
+  const icon = el('span', `spot-icon${toneOf(who)}`);
+  icon.dataset.who = who;
+  icon.append(avatarFor(who));
+  return icon;
+}
+
+function drawSpot(states) {
+  clearTimeout(spotTimer);
+  const now = Date.now();
+  spot = turn ? AgentState.star(states, { called: [...turn.cards.values()].map((c) => c.who), finished: turn.finished, ended: turn.endedAt }, spot, now) : null;
+  if (spot && spot.until) spotTimer = setTimeout(markAgents, spot.until - now + 20);
+  const head = document.querySelector('.coen-head');
+  const button = $('spot-lead');
+  const others = $('spot-others');
+  const focused = head.contains(document.activeElement);
+  head.classList.toggle('on-stage', Boolean(spot));
+  if (!spot) {
+    button.replaceChildren();
+    delete button.dataset.who;
+    others.replaceChildren();
+    if (focused) $('coen-open').focus();
+    return;
+  }
+  const { who } = spot;
+  // Only a change of agent makes new nodes: they come in with a short movement, and a new line must not.
+  if (button.dataset.who !== who) {
+    button.className = `spot-lead${toneOf(who)}`;
+    button.dataset.who = who;
+    const bubble = el('span', 'spot-bubble');
+    bubble.append(el('span', 'spot-name'), el('span', 'spot-line'));
+    button.replaceChildren(spotIcon(who), bubble);
+    button.title = `Show ${nameOf(who)}'s part in the chat`;
+  }
+  const state = states[who];
+  setState(button.querySelector('.spot-icon'), state);
+  button.dataset.now = state;
+  button.querySelector('.spot-name').textContent = AgentState.label(nameOf(who), state, ' · ');
+  const text = AgentState.line(state, { step: stepOf(who), waiting: waitingFrom(who).map((e) => e.rec.summary).filter(Boolean), maker: MAKERS.has(who) });
+  const line = button.querySelector('.spot-line');
+  if (line.textContent !== text) line.textContent = text;
+
+  // In the order they were called in, so nobody changes places; when there are too many, those at work go first.
+  const max = othersShown();
+  const rank = ['working', 'needs', 'problem', 'done'];
+  const rest = Object.keys(states).filter((w) => w !== who);
+  const shown = [...rest].sort((a, b) => rank.indexOf(states[a]) - rank.indexOf(states[b])).slice(0, max);
+  const have = new Map([...others.querySelectorAll('.spot-other')].map((n) => [n.dataset.who, n]));
+  const nodes = rest.filter((w) => shown.includes(w)).map((w) => {
+    let one = have.get(w);
+    if (!one) {
+      one = el('button', `spot-other${toneOf(w)}`);
+      one.type = 'button';
+      one.dataset.who = w;
+      one.append(spotIcon(w), el('span', 'spot-other-name', nameOf(w)));
+      one.addEventListener('click', () => showPart(w));
+    }
+    setState(one.querySelector('.spot-icon'), states[w]);
+    one.title = AgentState.label(nameOf(w), states[w], ' · ');
+    one.setAttribute('aria-label', AgentState.label(nameOf(w), states[w]));
+    return one;
+  });
+  if (rest.length > max) nodes.push(el('span', 'spot-more', `+${rest.length - max}`));
+  // Left alone when nothing changed: moving a node would start its ring again and drop the keyboard focus.
+  const same = nodes.length === others.children.length && nodes.every((n, i) => n === others.children[i] || (!n.dataset.who && n.textContent === others.children[i].textContent));
+  if (!same) others.replaceChildren(...nodes);
+  if (focused && !(head.contains(document.activeElement) && document.activeElement.offsetParent)) button.focus();
+}
+
+// From an icon in the spotlight to that agent's part: its proposal that waits, else its card, else the latest words.
+function showPart(who) {
+  const [waiting] = waitingFrom(who);
+  const card = lastCard(who);
+  const target = waiting ? waiting.el : card ? card.el : null;
+  if (!target) { thread.scrollTop = thread.scrollHeight; return; }
+  if (!waiting && !card.inline) { setRail(true); turn.group.open = true; }
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  target.classList.add('pointed');
+  setTimeout(() => target.classList.remove('pointed'), 1200);
+}
+$('spot-lead').addEventListener('click', () => { if (spot) showPart(spot.who); });
 
 function setRail(open) {
   layout.classList.toggle('rail-open', open);
@@ -305,11 +459,14 @@ function startTurn(text, auto = false, files = null) {
   if (attached) userMsg.appendChild(el('div', 'attached', attached));
   appendToThread(userMsg);
   settleAllTools();
+  markCards(false);
   if (turn && turn.group) turn.group.open = false;
   turnCount += 1;
-  turn = { n: turnCount, text, marker: null, slot: null, group: null, cards: new Map(), ended: false };
+  if (!auto) round += 1;
+  turn = { n: turnCount, text, marker: null, slot: null, group: null, cards: new Map(), finished: [], ended: false, own: !auto };
   coenMsg = null;
   setRail(false);
+  markAgents();
 }
 
 function ensureCoenMsg() {
@@ -350,7 +507,14 @@ function focusGroup(t) {
 // `focus`: the room's focus agent, whose reply is the answer, so it goes in the main chat instead of the rail.
 function addConsult(who, cid, prompt, focus = false) {
   const t = ensureTurn();
+  // Only an approved proposal starts a maker: this turn is the maker's own, not a message.
+  if (MAKERS.has(who) && !t.dispatch) {
+    t.dispatch = true;
+    if (t.own) round -= 1;
+  }
+  markAgents();
   if (focus) {
+    t.lead = who;
     coenMsg = null;
     const msg = { who, cid, prompt, status: 'working', inline: true, el: appendToThread(el('div', `msg focus ${who}${BUILT_IN.has(who) ? '' : ' custom'}${toneOf(who)}`)), bubble: null, tools: null };
     const head = el('div', 'focus-head');
@@ -392,9 +556,11 @@ function addConsult(who, cid, prompt, focus = false) {
 
 function setCardStatus(card, status) {
   card.status = status;
+  if (status === 'replied' && turn) turn.finished.push(card.who);
   if (status !== 'working') settleEnlargeOf(card);
   card.pill.className = `pill ${status}`;
   card.pill.textContent = MAKERS.has(card.who) && status === 'replied' ? 'done' : status;
+  markAgents();
 }
 
 function cardFor(ev) {
@@ -409,11 +575,16 @@ function endTurn(ev) {
   loadChats();
   if (turn && !turn.ended) {
     turn.ended = true;
+    turn.status = ev.status;
+    turn.seen = following > 0;
+    markAgents();
     for (const card of turn.cards.values()) {
       if (card.status !== 'working') continue;
       if (ev.status === 'ok') setCardStatus(card, card.bubble ? 'replied' : 'failed');
       else setCardStatus(card, ev.status === 'error' ? 'failed' : ev.status);
     }
+    turn.endedAt = Date.now();
+    if (ev.status === 'ok' && !turn.lead) turn.finished.push('coen');
     if (turn.marker) updateMarker(turn);
     const cards = [...turn.cards.values()];
     const answered = cards.filter((c) => c.inline && c.status === 'replied').pop();
@@ -779,7 +950,7 @@ function addRecCard(rec) {
   const status = el('div', 'rec-status');
   card.append(actions, form, dismissForm, status);
   appendToThread(card);
-  const entry = { rec, el: card, pill, actions, form, dismissForm, status, said, more };
+  const entry = { rec, el: card, pill, actions, form, dismissForm, status, said, more, round };
   recCards.set(rec.recId, entry);
   setRecState(entry, rec.state || 'pending');
   if ((rec.state || 'pending') === 'pending') say(Announce.proposal(rec.by ? nameOf(rec.by) : 'Coen', title.replace(/^Proposal · /, '').replace(/ → /g, ' then '), rec.summary));
@@ -818,6 +989,8 @@ function addRecCard(rec) {
 }
 
 function setRecState(entry, state) {
+  entry.state = state;
+  markAgents();
   entry.pill.className = `pill ${state}`;
   entry.pill.textContent = REC_STATES[state] || state;
   const open = state === 'pending';
@@ -1085,6 +1258,7 @@ function setBusy(busy) {
   attachBtn.disabled = busy;
   stopBtn.hidden = !busy;
   coenStatus.hidden = !busy;
+  markAgents();
 }
 
 function growInput() {
@@ -1434,6 +1608,7 @@ async function newChat() {
   coenMsg = null;
   turnCount = 0;
   setRail(false);
+  markAgents();
   // What the room is for goes above it, as in an empty chat after a reload.
   if (space) applyMembership();
   loadChats();
@@ -1548,6 +1723,7 @@ function renderCustomChips() {
     chip.addEventListener('click', () => openAgentEditor(a));
     slots[a.role].appendChild(chip);
   }
+  markAgents();
 }
 
 const editor = $('agent-editor');
@@ -1961,13 +2137,16 @@ function applyMembership() {
   const head = document.querySelector('.coen-head');
   document.body.classList.toggle('room-has-focus', Boolean(focusKey));
   head.classList.remove('has-focus', 'focus-custom', ...[...head.classList].filter((c) => c.startsWith('tone-')));
-  $('head-avatars').querySelectorAll('.focus-face').forEach((n) => n.remove());
+  $('head-avatars').querySelectorAll('.focus-lead').forEach((n) => n.remove());
   if (focusKey) {
     head.classList.add('has-focus', 'focus-custom', ...toneOf(focusKey).split(' ').filter(Boolean));
     const face = avatarFor(focusKey);
     face.classList.add('focus-face');
-    face.title = `${focus} answers in this room`;
-    $('head-avatars').appendChild(face);
+    const lead = el('span', 'focus-lead');
+    lead.title = `${focus} answers in this room`;
+    lead.append(face);
+    $('head-avatars').appendChild(lead);
+    markAgents();
   }
   $('head-title').textContent = focusKey ? `Coen · COO › ${focus} · advisor` : 'Coen · COO';
   const empty = $('empty');

@@ -290,8 +290,19 @@ body.chats-open .chats { display: flex; flex-direction: column; gap: 8px; min-he
 .avatar { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }
 /* A room's focus agent sits next to Coen, overlapping his avatar, with its colour on the header's edge. */
 .head-avatars { display: flex; align-items: flex-end; flex-shrink: 0; }
-.head-avatars .focus-face { width: 30px; height: 30px; border-radius: 50%; margin-left: -12px; border: 2px solid var(--accent); background: var(--surface); }
-.head-avatars .focus-face.initial { font-size: 12px; }
+/* The bar is a stage for whoever is at work, so its icons are large; smaller in a narrow or low window, where the
+   chat needs the room. --lead-size: a focus agent's icon beside Coen's. */
+.coen-head { --head-size: 68px; --lead-size: 48px; --mark-size: 22px; --ring-width: 4px; --ring-reach: 15px; min-height: 96px; gap: 16px; }
+.head-avatars .avatar-open .avatar { width: var(--head-size); height: var(--head-size); }
+.coen-head .title { font-size: 17px; }
+@media (max-width: 720px), (max-height: 640px) {
+  .coen-head { --head-size: 60px; --lead-size: 44px; --mark-size: 20px; --ring-width: 4px; --ring-reach: 14px; min-height: 0; gap: 12px; }
+  .coen-head .title { font-size: 15px; }
+}
+/* Always in front of Coen's icon, also while his shows a state. */
+.head-avatars .focus-lead { display: inline-flex; margin-left: calc(var(--lead-size) * -.35); position: relative; z-index: 1; }
+.head-avatars .focus-face { width: var(--lead-size); height: var(--lead-size); border-radius: 50%; border: 2px solid var(--accent); background: var(--surface); }
+.head-avatars .focus-face.initial { font-size: calc(var(--lead-size) * .4); }
 /* The header's edge shows who answers in this room: Coen's blue, or the focus agent's colour. */
 .coen-head { --accent: var(--coen); box-shadow: inset 3px 0 0 var(--accent); border-top-left-radius: 12px; }
 .coen-head.focus-custom { --accent: var(--tone, var(--custom)); }
@@ -574,6 +585,69 @@ body.chats-open .chats { display: flex; flex-direction: column; gap: 8px; min-he
 :root[data-theme="dark"] [class*="tone-"] {
   --tone: color-mix(in srgb, var(--tone-l) 45%, #ffffff); --tone-fill: color-mix(in srgb, var(--tone-l) 28%, var(--surface));
 }
+/* What an agent is doing now, on its icon (data-state, set by drawStates in room.js): a ring in its own colour that
+   pulses while it works, and a mark in the corner when it is done (tick), needs an answer (!) or ran into a problem
+   (cross). Never by colour alone: the marks differ, and the state is in the button's title and label too. */
+.avatar-open, :is(.spot-lead, .spot-other)[data-who="coen"] { --ring: var(--coen); }
+:is(.chip, .avatar-open, .focus-lead, .spot-icon, .card-head, .focus-head)[data-state] { position: relative; }
+:is(.chip, .avatar-open, .focus-lead, .spot-icon, .card-head, .focus-head)[data-state] > :is(img, .initial) { --ring-now: var(--ring-state, var(--ring, var(--tone, var(--accent, var(--coen))))); border-radius: 50%; }
+[data-state="needs"] { --ring-state: var(--warn-soft); }
+[data-state="problem"] { --ring-state: var(--danger); }
+:is([data-state="working"], [data-state="needs"], [data-state="problem"]) > :is(img, .initial) { box-shadow: 0 0 0 1px var(--surface), 0 0 0 var(--ring-width, 3.5px) var(--ring-now); }
+[data-state="working"] > :is(img, .initial) { animation: ring-pulse 1.6s ease-out infinite; }
+/* The ring itself stays; a wave in the same colour runs out from it and fades. */
+@keyframes ring-pulse {
+  0% { box-shadow: 0 0 0 1px var(--surface), 0 0 0 var(--ring-width, 3.5px) var(--ring-now), 0 0 0 var(--ring-width, 3.5px) var(--ring-now); }
+  80%, 100% { box-shadow: 0 0 0 1px var(--surface), 0 0 0 var(--ring-width, 3.5px) var(--ring-now), 0 0 0 var(--ring-reach, 11px) transparent; }
+}
+@media (prefers-reduced-motion: reduce) { [data-state="working"] > :is(img, .initial) { animation: none; } }
+.chip[data-state="working"] { border-color: var(--ring, var(--tone)); }
+.chip[data-state="needs"] { border-color: var(--warn-soft); }
+:is(.chip, .avatar-open, .focus-lead, .spot-icon, .card-head, .focus-head):is([data-state="done"], [data-state="needs"], [data-state="problem"])::after {
+  position: absolute; left: var(--mark-x, 18px); bottom: var(--mark-y, -3px); width: var(--mark-size, 15px); height: var(--mark-size, 15px); border-radius: 50%; border: 1.5px solid var(--surface);
+  display: grid; place-items: center; font-size: calc(var(--mark-size, 15px) * .68); font-weight: 700; line-height: 1; color: var(--surface);
+}
+.chip { --mark-x: 20px; --mark-y: 0; }
+.avatar-open { --mark-x: calc(var(--head-size) - var(--mark-size) + 2px); }
+.focus-lead { --mark-x: calc(var(--lead-size) - var(--mark-size) + 4px); }
+.has-focus .avatar-open { --mark-x: -4px; }
+[data-state="done"]::after { content: "✓"; content: "✓" / ""; background: var(--ok); }
+[data-state="needs"]::after { content: "!"; content: "!" / ""; background: var(--warn-soft); }
+[data-state="problem"]::after { content: "×"; content: "×" / ""; background: var(--danger); }
+/* The spotlight (drawSpot in room.js): it takes the whole bar while it is on, at the bar's own height. */
+.spot { display: none; }
+.coen-head.on-stage > :not(.spot) { display: none; }
+.on-stage .spot { display: flex; align-items: center; gap: 16px; flex: 1; min-width: 0; }
+.spot button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
+.spot button:focus-visible { outline: 2px solid var(--coen); outline-offset: 4px; border-radius: 12px; }
+.spot-lead { display: flex; align-items: center; gap: 18px; flex: 1; min-width: 0; text-align: left; }
+.spot-icon { display: inline-flex; flex: none; position: relative; --mark-x: calc(var(--spot-size) - var(--mark-size) + 2px); }
+.spot-icon > :is(img, .initial) { width: var(--spot-size); height: var(--spot-size); border-radius: 50%; font-size: calc(var(--spot-size) * .4); }
+.spot-lead .spot-icon { --spot-size: var(--head-size); }
+.spot-bubble { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 9px 13px; border-radius: 4px 14px 14px 14px; background: var(--bg); }
+.spot-name { font-size: 13px; font-weight: 600; color: var(--ring, var(--tone, var(--text))); }
+.spot-line { font-size: 14px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.spot-lead[data-now="needs"] .spot-bubble { background: var(--warn-fill); }
+.spot-lead[data-now="needs"] .spot-name { color: var(--warn); }
+.spot-lead[data-now="problem"] .spot-bubble { background: var(--danger-fill); }
+.spot-lead[data-now="problem"] .spot-name { color: var(--danger-text); }
+.spot-others { display: flex; align-items: center; gap: 16px; flex: none; padding-right: 6px; }
+.spot-other { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; --mark-size: 15px; --ring-width: 3px; --ring-reach: 9px; }
+.spot-other .spot-icon { --spot-size: 38px; }
+.spot-other-name { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spot-more { font-size: 12px; color: var(--muted); }
+.spot-lead > *, .spot-other { animation: spot-in .35s ease both; }
+@keyframes spot-in { from { opacity: 0; transform: translateY(6px); } }
+@media (max-width: 720px), (max-height: 640px) {
+  .on-stage .spot, .spot-lead { gap: 12px; }
+  .spot-others { gap: 10px; padding-right: 2px; }
+  .spot-other { --mark-size: 17px; --ring-width: 3.5px; --ring-reach: 11px; }
+  .spot-other .spot-icon { --spot-size: 32px; }
+  .spot-other-name { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .spot-lead > *, .spot-other { animation: none; } }
+/* Where a click on an icon in the spotlight led to. */
+.pointed { outline: 2px solid var(--coen); outline-offset: 3px; }
 /* Fields without a background of their own get the browser's, which is a mid grey on dark: set them into the page. */
 :root[data-theme="dark"] :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) { background-color: var(--bg); color: var(--text); }
 /* The theme menu in the header: like the room switcher's, opening to the left of its button. */

@@ -181,6 +181,68 @@ try:
         out("A started on", steps([None, "", "Write", "Read", "Agent", "mcp__claude_ai_Notion__notion-search", "Bash"], "(name) => ctx.ToolStep.activity(name)"))
         out("A started on, a consulted agent", steps([None, "Write"], "(name) => ctx.ToolStep.activity(name, true)"))
 
+        # The state each agent's icon shows, from public/agent-state.js: [turn, who proposed what still waits].
+        def states(calls, fn="([turn, waiting]) => ctx.AgentState.of(turn, waiting)"):
+            script = ("const vm = require('vm'), fs = require('fs'); const ctx = vm.createContext({});"
+                      "vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);"
+                      "console.log(JSON.stringify(JSON.parse(process.argv[2]).map(" + fn + ")));")
+            done = subprocess.run(["node", "-e", script, os.path.join(opts.root, "public", "agent-state.js"), json.dumps(calls)], capture_output=True, text=True, check=True)
+            return json.loads(done.stdout)
+
+        out("A static /agent-state.js", call("/agent-state.js")[0])
+        out("A page loads agent-state.js before room.js", re.search(r'<script src="agent-state\.js"></script>[\s\S]*<script src="room\.js">', str(call("/room.html")[1])) is not None)
+        c = lambda who, status: {"who": who, "status": status}
+        live = lambda *cards, **more: {"live": True, "cards": list(cards), **more}
+        over = lambda status, *cards, **more: {"live": False, "seen": True, "status": status, "cards": list(cards), **more}
+        for what, turn, waiting in [
+                ("an empty chat", None, []),
+                ("Coen starts", live(), []),
+                ("one works, one is done", live(c("ada", "working"), c("ben", "replied")), []),
+                ("called in twice, still working on one", live(c("ada", "working"), c("ada", "replied")), []),
+                ("the turn is over", over("ok", c("ada", "replied"), c("ben", "failed")), []),
+                ("stopped on purpose", over("stopped", c("ada", "stopped")), []),
+                ("an error", over("error", c("ada", "failed")), []),
+                ("the server stopped", over("interrupted", c("ada", "interrupted")), []),
+                ("a proposal waits", over("ok", c("ada", "replied")), ["coen"]),
+                ("a focus agent leads: Coen hands over", live(), []),
+                ("a focus agent leads: it answers, Coen rests", live(c("fay", "working"), c("ada", "replied"), lead="fay"), []),
+                ("a focus agent leads: Coen goes on after it", live(c("fay", "replied"), lead="fay"), []),
+                ("a focus agent leads: the tick is its own", over("ok", c("fay", "replied"), lead="fay"), []),
+                ("a focus agent leads: its proposal waits", over("ok", c("fay", "replied"), lead="fay"), ["fay"]),
+                ("a new message while it waits", live(), ["coen"]),
+                ("a maker at work is not Coen", live(c("mak", "working"), dispatch=True), []),
+                ("a maker at work, another proposal waits", live(c("mak", "working"), dispatch=True), ["coen"]),
+                ("an old chat opened again: no ticks", over("ok", c("ada", "replied"), seen=False), []),
+                ("an old chat opened again: what waits and what failed", over("ok", c("ada", "failed"), seen=False), ["coen"]),
+                ("a turn nobody follows is not work", {"live": False, "seen": False, "cards": [c("ada", "working")]}, [])]:
+            out(f"A agent state, {what}", states([[turn, waiting]])[0])
+        out("A agent state, one card", states([[s, l] for s in ("working", "replied", "failed", "interrupted", "stopped") for l in (True, False)], "([s, live]) => ctx.AgentState.card(s, live)"))
+        out("A agent state, in words", states([["Ada, reviews", s] for s in ("working", "needs", "done", "problem", "", None)], "([text, s]) => ctx.AgentState.label(text, s)"))
+
+        # The spotlight: a row of moments [ms, states, turn], each asked with the answer to the one before it.
+        def spotlight(moments):
+            fn = ("(row) => { let prev = null; return row.map(([now, states, turn]) => { prev = ctx.AgentState.star(states, turn, prev, now);"
+                  " return prev && prev.who + (prev.until ? ' until ' + prev.until : ''); }); }")
+            return states([moments], fn)[0]
+
+        w, n, d, p = "working", "needs", "done", "problem"
+        for what, moments in [
+                ("nothing to show", [[0, {}, {}]]),
+                ("Coen, then who he calls in once Coen had his 3 seconds", [[0, {"coen": w}, {}], [1000, {"coen": w, "ada": w}, {"called": ["ada"]}], [3000, {"coen": w, "ada": w}, {"called": ["ada"]}]]),
+                ("the one called in last", [[0, {"coen": w, "ada": w, "ben": w}, {"called": ["ada", "ben"]}]]),
+                ("a quick agent stays 3 seconds", [[0, {"coen": w, "ada": w}, {"called": ["ada"]}], [500, {"coen": w, "ada": d}, {"called": ["ada"]}], [3000, {"coen": w, "ada": d}, {"called": ["ada"]}]]),
+                ("called in again: the last one in", [[0, {"coen": w, "ada": w, "ben": w}, {"called": ["ada", "ben", "ada"]}]]),
+                ("a proposal waits until nobody works", [[0, {"coen": n, "mak": w}, {"called": ["mak"]}], [4000, {"coen": n, "mak": d}, {"called": ["mak"], "finished": ["mak"], "ended": 4000}]]),
+                ("a problem comes before work, a proposal before a problem", [[0, {"coen": w, "ada": p, "ben": w}, {"called": ["ada", "ben"]}], [9000, {"coen": n, "ada": p, "ben": d}, {"called": ["ada", "ben"]}]]),
+                ("a new message clears a problem", [[0, {"coen": d, "ada": p}, {"called": ["ada"]}], [9000, {"coen": w}, {}]]),
+                ("the last to finish stays 5 seconds, then rest", [[0, {"coen": w, "ada": d}, {"called": ["ada"]}]] + [[t, {"coen": d, "ada": d}, {"called": ["ada"], "finished": ["ada", "coen"], "ended": 6000}] for t in (6000, 10999, 11000, 12000)]),
+                ("a focus agent finishes, Coen only passed it on", [[0, {"fay": w}, {"called": ["fay"]}], [4000, {"fay": d}, {"called": ["fay"], "finished": ["fay"], "ended": 4000}], [9000, {"fay": d}, {"called": ["fay"], "finished": ["fay"], "ended": 4000}]]),
+                ("Stop: rest at once", [[0, {"coen": w, "ada": w}, {"called": ["ada"]}], [500, {}, {"called": ["ada"], "ended": 500}]]),
+                ("an old chat: no 5 seconds for what ended long ago", [[90000, {"ada": d}, {"called": ["ada"], "finished": ["ada"], "ended": 1000}]]),
+                ("without a turn's details", [[0, {"ada": d}, None]])]:
+            out(f"A spotlight, {what}", spotlight([[t, s, *([x] if x is not None else [])] for t, s, x in moments]))
+        out("A spotlight, what it says", states([[w, {"step": "Reading room.js…"}], [w, {}], [n, {"waiting": ["Launch post"]}], [n, {"waiting": ["a", "b"]}], [n, {}], [p, {}], [d, {}], [d, {"maker": True}], ["", {}]], "([s, more]) => ctx.AgentState.line(s, more)"))
+
         # What a screen reader is told during a turn: the sentences come from public/announce.js, run in node's vm
         # like the tool lines; room.js puts them in the page's one live region.
         def spoken(calls, fn):
