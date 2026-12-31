@@ -46,6 +46,10 @@ The pictures show a demo install with a made-up bike repair shop; every name and
 
 ![Two proposal cards with Approve, Revise and Dismiss](docs/screenshots/02-proposals.png)
 
+**See who is at work.** The agent at work is shown large at the top of the chat with what it is doing; the others who are busy stand beside it, each with a ring in its own colour.
+
+![Sam at work at the top of the chat, with Mika and Coen beside it](docs/screenshots/07-at-work.png)
+
 **A brief per room.** What every agent in the room should know about the business, written by you.
 
 ![Room settings, General tab, with the room's brief](docs/screenshots/03-room-settings-brief.png)
@@ -57,6 +61,10 @@ The pictures show a demo install with a made-up bike repair shop; every name and
 **Decisions.** Every proposal you approved, sent back or dismissed in the room, across its chats.
 
 ![Room settings, Decisions tab](docs/screenshots/05-decisions.png)
+
+**Agent icons.** Four sets to choose from, picked once for every agent in every room.
+
+![Exec Room settings with the four icon packs: Risograph, Naturalist, Voyages and Moods](docs/screenshots/08-icon-packs.png)
 
 **Narrow windows.** The same room in a phone-width window; the chat list opens as a drawer.
 
